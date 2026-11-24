@@ -33,6 +33,7 @@ import (
 	"github.com/stretchr/testify/require"
 	v1 "k8s.io/api/core/v1"
 	policyv1 "k8s.io/api/policy/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	auditv1 "k8s.io/apiserver/pkg/apis/audit/v1"
@@ -756,12 +757,13 @@ func TestPrometheusOperatorConfiguration(t *testing.T) {
 }
 
 func TestMonitoringPluginDeploymentFeatures(t *testing.T) {
-	defaultFeatures := "alerting,legacy-dashboards,targets,metrics"
+	defaultFeatures := "alerting,legacy-dashboards,targets,metrics,alert-metrics"
 
 	for _, tc := range []struct {
-		name     string
-		config   string
-		expected string
+		name            string
+		config          string
+		alertManagement bool
+		expected        string
 	}{
 		{
 			name:     "no config keeps the default features",
@@ -772,24 +774,65 @@ func TestMonitoringPluginDeploymentFeatures(t *testing.T) {
 			name: "custom features are appended to the defaults",
 			config: `monitoringPlugin:
   unsupportedFeatures:
+    - some-other-feature
+`,
+			expected: defaultFeatures + ",some-other-feature",
+		},
+		{
+			name: "the api feature is filtered from custom features while the gate is disabled",
+			config: `monitoringPlugin:
+  unsupportedFeatures:
     - alert-management-api
 `,
-			expected: defaultFeatures + ",alert-management-api",
+			expected: defaultFeatures,
+		},
+		{
+			name: "a padded api feature is filtered from custom features while the gate is disabled",
+			config: `monitoringPlugin:
+  unsupportedFeatures:
+    - "  alert-management-api  "
+`,
+			expected: defaultFeatures,
+		},
+		{
+			name:            "the feature gate appends the feature to the defaults",
+			config:          "",
+			alertManagement: true,
+			expected:        defaultFeatures + ",alert-management-api",
+		},
+		{
+			name: "the feature gate and custom features are merged",
+			config: `monitoringPlugin:
+  unsupportedFeatures:
+    - some-other-feature
+`,
+			alertManagement: true,
+			expected:        defaultFeatures + ",some-other-feature,alert-management-api",
+		},
+		{
+			name: "the feature gate and a custom api feature are de-duplicated",
+			config: `monitoringPlugin:
+  unsupportedFeatures:
+    - alert-management-api
+`,
+			alertManagement: true,
+			expected:        defaultFeatures + ",alert-management-api",
 		},
 		{
 			name: "duplicated features are de-duplicated",
 			config: `monitoringPlugin:
   unsupportedFeatures:
-    - alert-management-api
-    - alert-management-api
+    - some-other-feature
+    - some-other-feature
     - alerting
 `,
-			expected: defaultFeatures + ",alert-management-api",
+			expected: defaultFeatures + ",some-other-feature",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, err := NewConfigFromString(tc.config)
 			require.NoError(t, err)
+			c.SetAlertManagementEnabled(tc.alertManagement)
 
 			f := NewFactory("openshift-monitoring", "openshift-user-workload-monitoring", c, defaultInfrastructureReader(), &fakeProxyReader{}, NewAssets(assetsPath), &APIServerConfig{}, &configv1.Console{})
 			d, err := f.MonitoringPluginDeployment()
@@ -799,6 +842,102 @@ func TestMonitoringPluginDeploymentFeatures(t *testing.T) {
 			require.Equal(t, MonitoringPluginFeaturesFlag+tc.expected, got)
 		})
 	}
+}
+
+func TestMonitoringPluginRBAC(t *testing.T) {
+	c, err := NewConfigFromString("")
+	require.NoError(t, err)
+	f := NewFactory("openshift-monitoring", "openshift-user-workload-monitoring", c, defaultInfrastructureReader(), &fakeProxyReader{}, NewAssets(assetsPath), &APIServerConfig{}, &configv1.Console{})
+
+	formatRules := func(rules []rbacv1.PolicyRule) []string {
+		formatted := make([]string, 0, len(rules))
+		for _, rule := range rules {
+			formatted = append(formatted, fmt.Sprintf("%s|%s|%s|%s",
+				strings.Join(rule.APIGroups, ","),
+				strings.Join(rule.Resources, ","),
+				strings.Join(rule.ResourceNames, ","),
+				strings.Join(rule.Verbs, ","),
+			))
+		}
+		return formatted
+	}
+
+	cr, err := f.MonitoringPluginClusterRole()
+	require.NoError(t, err)
+	require.Equal(t, "monitoring-plugin", cr.Name)
+	require.Empty(t, cr.Namespace)
+	require.ElementsMatch(t, []string{
+		"monitoring.coreos.com|prometheusrules||get,list,watch",
+		"|namespaces||get,list,watch",
+	}, formatRules(cr.Rules))
+
+	crb, err := f.MonitoringPluginClusterRoleBinding()
+	require.NoError(t, err)
+	require.Equal(t, "monitoring-plugin", crb.RoleRef.Name)
+	require.Equal(t, "ClusterRole", crb.RoleRef.Kind)
+	require.Len(t, crb.Subjects, 1)
+	require.Equal(t, rbacv1.ServiceAccountKind, crb.Subjects[0].Kind)
+	require.Equal(t, "monitoring-plugin", crb.Subjects[0].Name)
+	require.Equal(t, "openshift-monitoring", crb.Subjects[0].Namespace)
+
+	role, err := f.MonitoringPluginRole()
+	require.NoError(t, err)
+	require.Equal(t, "monitoring-plugin", role.Name)
+	require.Equal(t, "openshift-monitoring", role.Namespace)
+	require.ElementsMatch(t, []string{
+		"monitoring.openshift.io|alertrelabelconfigs||get,list,watch",
+		"|configmaps||get,list,watch",
+		"|secrets|alert-relabel-configs|get",
+		"coordination.k8s.io|leases||create",
+		"coordination.k8s.io|leases|monitoring-plugin-metrics|get,update",
+		"route.openshift.io|routes|alertmanager-main,prometheus-k8s|get",
+	}, formatRules(role.Rules))
+
+	rb, err := f.MonitoringPluginRoleBinding()
+	require.NoError(t, err)
+	require.Equal(t, "openshift-monitoring", rb.Namespace)
+	require.Equal(t, "monitoring-plugin", rb.RoleRef.Name)
+	require.Equal(t, "Role", rb.RoleRef.Kind)
+	require.Len(t, rb.Subjects, 1)
+	require.Equal(t, rbacv1.ServiceAccountKind, rb.Subjects[0].Kind)
+	require.Equal(t, "monitoring-plugin", rb.Subjects[0].Name)
+	require.Equal(t, "openshift-monitoring", rb.Subjects[0].Namespace)
+
+	amRole, err := f.MonitoringPluginAlertsManagementRole()
+	require.NoError(t, err)
+	require.Equal(t, "monitoring-plugin-alerts-management", amRole.Name)
+	require.Equal(t, "openshift-monitoring", amRole.Namespace)
+	require.ElementsMatch(t, []string{
+		"monitoring.openshift.io|alertingrules||get",
+	}, formatRules(amRole.Rules))
+
+	amRb, err := f.MonitoringPluginAlertsManagementRoleBinding()
+	require.NoError(t, err)
+	require.Equal(t, "openshift-monitoring", amRb.Namespace)
+	require.Equal(t, "monitoring-plugin-alerts-management", amRb.RoleRef.Name)
+	require.Equal(t, "Role", amRb.RoleRef.Kind)
+	require.Len(t, amRb.Subjects, 1)
+	require.Equal(t, rbacv1.ServiceAccountKind, amRb.Subjects[0].Kind)
+	require.Equal(t, "monitoring-plugin", amRb.Subjects[0].Name)
+	require.Equal(t, "openshift-monitoring", amRb.Subjects[0].Namespace)
+
+	uwmRole, err := f.MonitoringPluginUserWorkloadRole()
+	require.NoError(t, err)
+	require.Equal(t, "monitoring-plugin", uwmRole.Name)
+	require.Equal(t, "openshift-user-workload-monitoring", uwmRole.Namespace)
+	require.ElementsMatch(t, []string{
+		"route.openshift.io|routes|alertmanager-user-workload|get",
+	}, formatRules(uwmRole.Rules))
+
+	uwmRb, err := f.MonitoringPluginUserWorkloadRoleBinding()
+	require.NoError(t, err)
+	require.Equal(t, "openshift-user-workload-monitoring", uwmRb.Namespace)
+	require.Equal(t, "monitoring-plugin", uwmRb.RoleRef.Name)
+	require.Equal(t, "Role", uwmRb.RoleRef.Kind)
+	require.Len(t, uwmRb.Subjects, 1)
+	require.Equal(t, rbacv1.ServiceAccountKind, uwmRb.Subjects[0].Kind)
+	require.Equal(t, "monitoring-plugin", uwmRb.Subjects[0].Name)
+	require.Equal(t, "openshift-monitoring", uwmRb.Subjects[0].Namespace)
 }
 
 func TestPrometheusOperatorAdmissionWebhookConfiguration(t *testing.T) {

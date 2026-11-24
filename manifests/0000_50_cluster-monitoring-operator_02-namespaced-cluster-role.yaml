@@ -49,6 +49,21 @@ rules:
   - update
   - delete
 - apiGroups:
+  - coordination.k8s.io
+  resources:
+  - leases
+  verbs:
+  - create
+- apiGroups:
+  - coordination.k8s.io
+  resourceNames:
+  - monitoring-plugin-metrics
+  resources:
+  - leases
+  verbs:
+  - get
+  - update
+- apiGroups:
   - policy
   resources:
   - poddisruptionbudgets
