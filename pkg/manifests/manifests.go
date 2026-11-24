@@ -319,14 +319,22 @@ var (
 	ControlPlaneKubeletServiceMonitor        = "control-plane/service-monitor-kubelet.yaml"
 	ControlPlaneKubeletMinimalServiceMonitor = "control-plane/minimal-service-monitor-kubelet.yaml"
 
-	MonitoringPlugin                    = "monitoring-plugin/console-plugin.yaml"
-	MonitoringPluginDeployment          = "monitoring-plugin/deployment.yaml"
-	MonitoringPluginDeploymentContainer = "monitoring-plugin"
-	MonitoringPluginServiceAccount      = "monitoring-plugin/service-account.yaml"
-	MonitoringPluginService             = "monitoring-plugin/service.yaml"
-	MonitoringPluginPodDisruptionBudget = "monitoring-plugin/pod-disruption-budget.yaml"
-	MonitoringPluginNetworkPolicy       = "monitoring-plugin/network-policy-downstream.yaml"
-	MonitoringPluginServiceMonitor      = "monitoring-plugin/service-monitor.yaml"
+	MonitoringPlugin                            = "monitoring-plugin/console-plugin.yaml"
+	MonitoringPluginDeployment                  = "monitoring-plugin/deployment.yaml"
+	MonitoringPluginDeploymentContainer         = "monitoring-plugin"
+	MonitoringPluginServiceAccount              = "monitoring-plugin/service-account.yaml"
+	MonitoringPluginService                     = "monitoring-plugin/service.yaml"
+	MonitoringPluginPodDisruptionBudget         = "monitoring-plugin/pod-disruption-budget.yaml"
+	MonitoringPluginNetworkPolicy               = "monitoring-plugin/network-policy-downstream.yaml"
+	MonitoringPluginServiceMonitor              = "monitoring-plugin/service-monitor.yaml"
+	MonitoringPluginClusterRole                 = "monitoring-plugin/cluster-role.yaml"
+	MonitoringPluginClusterRoleBinding          = "monitoring-plugin/cluster-role-binding.yaml"
+	MonitoringPluginRole                        = "monitoring-plugin/role.yaml"
+	MonitoringPluginRoleBinding                 = "monitoring-plugin/role-binding.yaml"
+	MonitoringPluginAlertsManagementRole        = "monitoring-plugin/alerts-management-role.yaml"
+	MonitoringPluginAlertsManagementRoleBinding = "monitoring-plugin/alerts-management-role-binding.yaml"
+	MonitoringPluginUserWorkloadRole            = "monitoring-plugin/user-workload-role.yaml"
+	MonitoringPluginUserWorkloadRoleBinding     = "monitoring-plugin/user-workload-role-binding.yaml"
 
 	UserWorkloadMonitoringDenyAllTraffic = "cluster-monitoring-operator/network-policy-default-deny-user-workload.yaml"
 )
@@ -344,6 +352,12 @@ var (
 	MonitoringPluginTLSCipherSuitesFlag                  = "--tls-cipher-suites="
 	MonitoringPluginTLSMinTLSVersionFlag                 = "--tls-min-version="
 	MonitoringPluginFeaturesFlag                         = "--features="
+	// MonitoringPluginAlertManagementAPIFeature is the name of the
+	// monitoring plugin feature enabling the alerts management API.
+	MonitoringPluginAlertManagementAPIFeature = "alert-management-api"
+	// MonitoringPluginAlertMetricsFeature is the name of the monitoring
+	// plugin feature enabling the alert metrics collector.
+	MonitoringPluginAlertMetricsFeature = "alert-metrics"
 
 	AuthProxyExternalURLFlag  = "-external-url="
 	AuthProxyCookieDomainFlag = "-cookie-domain="
@@ -2972,28 +2986,42 @@ func (f *Factory) MonitoringPluginDeployment() (*appsv1.Deployment, error) {
 		MonitoringPluginTLSCipherSuitesFlag, MonitoringPluginTLSMinTLSVersionFlag)
 
 	cfg := f.config.ClusterMonitoringConfiguration.MonitoringPluginConfig
-	if cfg == nil {
-		return d, nil
+	if cfg != nil {
+		if cfg.Resources != nil {
+			containers[idx].Resources = *cfg.Resources
+		}
+
+		if cfg.NodeSelector != nil {
+			podSpec.NodeSelector = cfg.NodeSelector
+		}
+
+		if len(cfg.Tolerations) > 0 {
+			podSpec.Tolerations = cfg.Tolerations
+		}
+
+		if len(cfg.TopologySpreadConstraints) > 0 {
+			podSpec.TopologySpreadConstraints = cfg.TopologySpreadConstraints
+		}
 	}
 
-	if cfg.Resources != nil {
-		containers[idx].Resources = *cfg.Resources
+	// The alert metrics collector, alerts management API, and their RBAC
+	// follow the AlertManagement feature gate. User configuration cannot
+	// enable either feature while the gate is disabled.
+	pluginFeatures := []string{}
+	if cfg != nil {
+		pluginFeatures = NormalizeMonitoringPluginFeatures(cfg.Features)
+		if !f.config.AlertManagementEnabled {
+			pluginFeatures = slices.DeleteFunc(pluginFeatures, isAlertManagementFeature)
+		}
 	}
-
-	if cfg.NodeSelector != nil {
-		podSpec.NodeSelector = cfg.NodeSelector
+	if f.config.AlertManagementEnabled {
+		pluginFeatures = append(pluginFeatures,
+			MonitoringPluginAlertMetricsFeature,
+			MonitoringPluginAlertManagementAPIFeature,
+		)
 	}
-
-	if len(cfg.Tolerations) > 0 {
-		podSpec.Tolerations = cfg.Tolerations
-	}
-
-	if len(cfg.TopologySpreadConstraints) > 0 {
-		podSpec.TopologySpreadConstraints = cfg.TopologySpreadConstraints
-	}
-
-	if len(cfg.Features) > 0 {
-		containers[idx].Args = setMonitoringPluginFeatures(containers[idx].Args, cfg.Features)
+	if len(pluginFeatures) > 0 {
+		containers[idx].Args = setMonitoringPluginFeatures(containers[idx].Args, pluginFeatures)
 	}
 
 	return d, nil
@@ -3002,7 +3030,9 @@ func (f *Factory) MonitoringPluginDeployment() (*appsv1.Deployment, error) {
 // setMonitoringPluginFeatures merges the user-configured features into the
 // --features flag of the monitoring-plugin container. The features enabled by
 // default in the manifest are preserved and the resulting list is
-// de-duplicated while keeping the original ordering.
+// de-duplicated while keeping the original ordering. Tokens are normalized
+// the same way the plugin parses them, so the configured casing and
+// comma-separation never diverge from the features the plugin enables.
 func setMonitoringPluginFeatures(args []string, features []string) []string {
 	var current []string
 	for _, arg := range args {
@@ -3014,21 +3044,42 @@ func setMonitoringPluginFeatures(args []string, features []string) []string {
 		}
 	}
 
-	seen := make(map[string]struct{}, len(current)+len(features))
-	merged := make([]string, 0, len(current)+len(features))
-	for _, feature := range append(current, features...) {
-		feature = strings.TrimSpace(feature)
-		if feature == "" {
-			continue
-		}
-		if _, ok := seen[feature]; ok {
-			continue
-		}
-		seen[feature] = struct{}{}
-		merged = append(merged, feature)
-	}
+	merged := NormalizeMonitoringPluginFeatures(append(current, features...))
 
 	return setArg(args, MonitoringPluginFeaturesFlag, strings.Join(merged, ","))
+}
+
+// NormalizeMonitoringPluginFeatures splits comma-separated feature entries,
+// trims and lowercases every token, drops empty ones and de-duplicates the
+// result while keeping the first-seen ordering. The plugin parses --features
+// the same way, so decisions based on the normalized tokens always match the
+// features the plugin actually enables.
+func NormalizeMonitoringPluginFeatures(features []string) []string {
+	seen := make(map[string]struct{}, len(features))
+	merged := make([]string, 0, len(features))
+	for _, entry := range features {
+		for _, feature := range strings.Split(entry, ",") {
+			feature = strings.ToLower(strings.TrimSpace(feature))
+			if feature == "" {
+				continue
+			}
+			if _, ok := seen[feature]; ok {
+				continue
+			}
+			seen[feature] = struct{}{}
+			merged = append(merged, feature)
+		}
+	}
+
+	return merged
+}
+
+// isAlertManagementFeature reports whether the feature enables the alerts
+// management API or the alert metrics collector, the two plugin features
+// gated on the AlertManagement feature gate.
+func isAlertManagementFeature(feature string) bool {
+	return feature == MonitoringPluginAlertMetricsFeature ||
+		feature == MonitoringPluginAlertManagementAPIFeature
 }
 
 func (f *Factory) MonitoringPluginPodDisruptionBudget() (*policyv1.PodDisruptionBudget, error) {
@@ -3045,6 +3096,38 @@ func (f *Factory) MonitoringPluginServiceAccount() (*v1.ServiceAccount, error) {
 
 func (f *Factory) MonitoringPluginServiceMonitor() (*monv1.ServiceMonitor, error) {
 	return f.NewServiceMonitor(f.assets.MustNewAssetSlice(MonitoringPluginServiceMonitor))
+}
+
+func (f *Factory) MonitoringPluginClusterRole() (*rbacv1.ClusterRole, error) {
+	return f.NewClusterRole(f.assets.MustNewAssetSlice(MonitoringPluginClusterRole))
+}
+
+func (f *Factory) MonitoringPluginClusterRoleBinding() (*rbacv1.ClusterRoleBinding, error) {
+	return f.NewClusterRoleBinding(f.assets.MustNewAssetSlice(MonitoringPluginClusterRoleBinding))
+}
+
+func (f *Factory) MonitoringPluginRole() (*rbacv1.Role, error) {
+	return f.NewRole(f.assets.MustNewAssetSlice(MonitoringPluginRole))
+}
+
+func (f *Factory) MonitoringPluginRoleBinding() (*rbacv1.RoleBinding, error) {
+	return f.NewRoleBinding(f.assets.MustNewAssetSlice(MonitoringPluginRoleBinding))
+}
+
+func (f *Factory) MonitoringPluginAlertsManagementRole() (*rbacv1.Role, error) {
+	return f.NewRole(f.assets.MustNewAssetSlice(MonitoringPluginAlertsManagementRole))
+}
+
+func (f *Factory) MonitoringPluginAlertsManagementRoleBinding() (*rbacv1.RoleBinding, error) {
+	return f.NewRoleBinding(f.assets.MustNewAssetSlice(MonitoringPluginAlertsManagementRoleBinding))
+}
+
+func (f *Factory) MonitoringPluginUserWorkloadRole() (*rbacv1.Role, error) {
+	return f.NewRole(f.assets.MustNewAssetSlice(MonitoringPluginUserWorkloadRole))
+}
+
+func (f *Factory) MonitoringPluginUserWorkloadRoleBinding() (*rbacv1.RoleBinding, error) {
+	return f.NewRoleBinding(f.assets.MustNewAssetSlice(MonitoringPluginUserWorkloadRoleBinding))
 }
 
 func (f *Factory) MonitoringPluginService() (*v1.Service, error) {

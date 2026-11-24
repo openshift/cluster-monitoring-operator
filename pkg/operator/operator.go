@@ -19,6 +19,7 @@ import (
 	"crypto/x509/pkix"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -50,6 +51,12 @@ import (
 	"github.com/openshift/cluster-monitoring-operator/pkg/metrics"
 	"github.com/openshift/cluster-monitoring-operator/pkg/tasks"
 )
+
+// featureGateAlertManagement is the feature gate that exposes the alerts
+// management API to end users.
+// TODO: replace with features.FeatureGateAlertManagement once the vendored
+// openshift/api registers the gate.
+const featureGateAlertManagement = configv1.FeatureGateName("AlertManagement")
 
 // InfrastructureConfig stores information about the cluster infrastructure
 // which is useful for the operator.
@@ -181,6 +188,7 @@ type Operator struct {
 	telemetryMatches          []string
 	remoteWrite               bool
 	clusterMonitoringConfig   bool
+	alertManagementEnabled    bool
 	pkiProfileProvider        pki.ConfigProvider
 
 	apiServerConfig *manifests.APIServerConfig
@@ -455,6 +463,12 @@ func New(
 			return nil, err
 		}
 		o.clusterMonitoringConfig = featureGates.Enabled(features.FeatureGateClusterMonitoringConfig)
+		// The AlertManagement feature gate is only known to clusters whose
+		// payload ships it. Treat it as disabled on clusters where it isn't
+		// registered yet instead of letting Enabled() panic.
+		if slices.Contains(featureGates.KnownFeatures(), featureGateAlertManagement) {
+			o.alertManagementEnabled = featureGates.Enabled(featureGateAlertManagement)
+		}
 		if featureGates.Enabled(features.FeatureGateConfigurablePKI) {
 			// Only register the PKI informer when the feature gate is enabled, since the PKI
 			// CRD only exists when the feature gate is active.
@@ -818,6 +832,7 @@ func (o *Operator) sync(ctx context.Context) error {
 	config.SetImages(o.images)
 	config.SetTelemetryMatches(o.telemetryMatches)
 	config.SetRemoteWrite(o.remoteWrite)
+	config.SetAlertManagementEnabled(o.alertManagementEnabled)
 
 	var proxyConfig = getProxyReader(ctx, config, o.loadProxyConfig)
 

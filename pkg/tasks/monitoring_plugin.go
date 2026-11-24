@@ -94,6 +94,12 @@ func (t *MonitoringPluginTask) Run(ctx context.Context) error {
 		}
 	}
 
+	{ // role-based access control for the plugin
+		if err := t.reconcileAlertsRBAC(ctx); err != nil {
+			return err
+		}
+	}
+
 	{
 		svc, err := t.factory.MonitoringPluginService()
 		if err != nil {
@@ -135,6 +141,199 @@ func (t *MonitoringPluginTask) Run(ctx context.Context) error {
 				return fmt.Errorf("reconciling Console Plugin PDB failed: %w", err)
 			}
 		}
+	}
+
+	return nil
+}
+
+// alertsManagementAPIEnabled reports whether the alerts management API is
+// enabled. It follows the AlertManagement feature gate: the plugin's
+// service account is only granted the read-only RBAC required by the API
+// and the alert metrics collector when the feature is enabled on the
+// cluster.
+func (t *MonitoringPluginTask) alertsManagementAPIEnabled() bool {
+	return t.config.AlertManagementEnabled
+}
+
+// userWorkloadMonitoringEnabled reports whether user workload monitoring
+// is enabled. The user workload monitoring alertmanager and its route only
+// exist when it is.
+func (t *MonitoringPluginTask) userWorkloadMonitoringEnabled() bool {
+	c := t.config.ClusterMonitoringConfiguration
+	return c != nil && c.UserWorkloadEnabled != nil && *c.UserWorkloadEnabled
+}
+
+// reconcileAlertsRBAC ensures that the plugin's service account holds the
+// permissions required by the alerts management API and the alert metrics
+// collector. They follow the AlertManagement feature gate: reconciled
+// while the gate is enabled and removed otherwise. The user workload
+// monitoring permissions additionally follow user workload monitoring.
+func (t *MonitoringPluginTask) reconcileAlertsRBAC(ctx context.Context) error {
+	enabled := t.alertsManagementAPIEnabled()
+
+	if err := t.reconcileAlertMetricsClusterRBAC(ctx, enabled); err != nil {
+		return err
+	}
+
+	if err := t.reconcileAlertMetricsNamespacedRBAC(ctx, enabled); err != nil {
+		return err
+	}
+
+	if err := t.reconcileAlertsManagementRBAC(ctx, enabled); err != nil {
+		return err
+	}
+
+	return t.reconcileAlertMetricsUserWorkloadRBAC(ctx, enabled && t.userWorkloadMonitoringEnabled())
+}
+
+// reconcileAlertMetricsClusterRBAC ensures that the plugin's service
+// account holds the cluster-scoped permissions required by the alert
+// metrics collector while the AlertManagement feature gate is enabled,
+// and that they are removed otherwise.
+func (t *MonitoringPluginTask) reconcileAlertMetricsClusterRBAC(ctx context.Context, enabled bool) error {
+	cr, err := t.factory.MonitoringPluginClusterRole()
+	if err != nil {
+		return fmt.Errorf("initializing Console Plugin ClusterRole failed: %w", err)
+	}
+
+	crb, err := t.factory.MonitoringPluginClusterRoleBinding()
+	if err != nil {
+		return fmt.Errorf("initializing Console Plugin ClusterRoleBinding failed: %w", err)
+	}
+
+	if !enabled {
+		if err := t.client.DeleteClusterRole(ctx, cr); err != nil {
+			return fmt.Errorf("deleting Console Plugin ClusterRole failed: %w", err)
+		}
+
+		if err := t.client.DeleteClusterRoleBinding(ctx, crb); err != nil {
+			return fmt.Errorf("deleting Console Plugin ClusterRoleBinding failed: %w", err)
+		}
+
+		return nil
+	}
+
+	if err := t.client.CreateOrUpdateClusterRole(ctx, cr); err != nil {
+		return fmt.Errorf("reconciling Console Plugin ClusterRole failed: %w", err)
+	}
+
+	if err := t.client.CreateOrUpdateClusterRoleBinding(ctx, crb); err != nil {
+		return fmt.Errorf("reconciling Console Plugin ClusterRoleBinding failed: %w", err)
+	}
+
+	return nil
+}
+
+// reconcileAlertMetricsNamespacedRBAC ensures that the plugin's service
+// account holds the namespaced permissions required by the alert metrics
+// collector while the AlertManagement feature gate is enabled, and that
+// they are removed otherwise.
+func (t *MonitoringPluginTask) reconcileAlertMetricsNamespacedRBAC(ctx context.Context, enabled bool) error {
+	role, err := t.factory.MonitoringPluginRole()
+	if err != nil {
+		return fmt.Errorf("initializing Console Plugin Role failed: %w", err)
+	}
+
+	rb, err := t.factory.MonitoringPluginRoleBinding()
+	if err != nil {
+		return fmt.Errorf("initializing Console Plugin RoleBinding failed: %w", err)
+	}
+
+	if !enabled {
+		if err := t.client.DeleteRole(ctx, role); err != nil {
+			return fmt.Errorf("deleting Console Plugin Role failed: %w", err)
+		}
+
+		if err := t.client.DeleteRoleBinding(ctx, rb); err != nil {
+			return fmt.Errorf("deleting Console Plugin RoleBinding failed: %w", err)
+		}
+
+		return nil
+	}
+
+	if err := t.client.CreateOrUpdateRole(ctx, role); err != nil {
+		return fmt.Errorf("reconciling Console Plugin Role failed: %w", err)
+	}
+
+	if err := t.client.CreateOrUpdateRoleBinding(ctx, rb); err != nil {
+		return fmt.Errorf("reconciling Console Plugin RoleBinding failed: %w", err)
+	}
+
+	return nil
+}
+
+// reconcileAlertMetricsUserWorkloadRBAC ensures that the plugin's service
+// account holds the permissions required to read the user workload
+// monitoring alertmanager route. They are reconciled while the
+// AlertManagement feature gate and user workload monitoring are enabled,
+// and removed otherwise.
+func (t *MonitoringPluginTask) reconcileAlertMetricsUserWorkloadRBAC(ctx context.Context, enabled bool) error {
+	role, err := t.factory.MonitoringPluginUserWorkloadRole()
+	if err != nil {
+		return fmt.Errorf("initializing Console Plugin user workload Role failed: %w", err)
+	}
+
+	rb, err := t.factory.MonitoringPluginUserWorkloadRoleBinding()
+	if err != nil {
+		return fmt.Errorf("initializing Console Plugin user workload RoleBinding failed: %w", err)
+	}
+
+	if !enabled {
+		if err := t.client.DeleteRole(ctx, role); err != nil {
+			return fmt.Errorf("deleting Console Plugin user workload Role failed: %w", err)
+		}
+
+		if err := t.client.DeleteRoleBinding(ctx, rb); err != nil {
+			return fmt.Errorf("deleting Console Plugin user workload RoleBinding failed: %w", err)
+		}
+
+		return nil
+	}
+
+	if err := t.client.CreateOrUpdateRole(ctx, role); err != nil {
+		return fmt.Errorf("reconciling Console Plugin user workload Role failed: %w", err)
+	}
+
+	if err := t.client.CreateOrUpdateRoleBinding(ctx, rb); err != nil {
+		return fmt.Errorf("reconciling Console Plugin user workload RoleBinding failed: %w", err)
+	}
+
+	return nil
+}
+
+// reconcileAlertsManagementRBAC ensures that the plugin's service account
+// holds the read-only permissions required by the alerts management API
+// while the AlertManagement feature gate is enabled, and that they are
+// removed otherwise.
+func (t *MonitoringPluginTask) reconcileAlertsManagementRBAC(ctx context.Context, enabled bool) error {
+	role, err := t.factory.MonitoringPluginAlertsManagementRole()
+	if err != nil {
+		return fmt.Errorf("initializing Console Plugin alerts management Role failed: %w", err)
+	}
+
+	rb, err := t.factory.MonitoringPluginAlertsManagementRoleBinding()
+	if err != nil {
+		return fmt.Errorf("initializing Console Plugin alerts management RoleBinding failed: %w", err)
+	}
+
+	if !enabled {
+		if err := t.client.DeleteRole(ctx, role); err != nil {
+			return fmt.Errorf("deleting Console Plugin alerts management Role failed: %w", err)
+		}
+
+		if err := t.client.DeleteRoleBinding(ctx, rb); err != nil {
+			return fmt.Errorf("deleting Console Plugin alerts management RoleBinding failed: %w", err)
+		}
+
+		return nil
+	}
+
+	if err := t.client.CreateOrUpdateRole(ctx, role); err != nil {
+		return fmt.Errorf("reconciling Console Plugin alerts management Role failed: %w", err)
+	}
+
+	if err := t.client.CreateOrUpdateRoleBinding(ctx, rb); err != nil {
+		return fmt.Errorf("reconciling Console Plugin alerts management RoleBinding failed: %w", err)
 	}
 
 	return nil
