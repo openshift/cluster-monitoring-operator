@@ -830,6 +830,20 @@ data:
     # acm_console_page_count:sum counts the total number of visits for each page in ACM console.
     - '{__name__="acm_console_page_count:sum", page=~"overview-classic|overview-fleet|search|search-details|clusters|application|governance"}'
     #
+    # owners: (https://github.com/stolostron/multicluster-observability-addon, https://github.com/stolostron/multicluster-observability-operator, @stolostron/obsint-rightsizing)
+    #
+    # kind:acm_rightsizing_recommendation_enabled:max shows which right-sizing recommendation kinds are enabled (1) or disabled (0) on the ACM hub.
+    # Expected labels:
+    # - kind: "namespace", "pod", "virtualization" or "workload".
+    - '{__name__="kind:acm_rightsizing_recommendation_enabled:max", kind=~"namespace|pod|virtualization|workload"}'
+    #
+    # owners: (https://github.com/stolostron/multicluster-observability-addon, https://github.com/stolostron/multicluster-observability-operator, @stolostron/obsint-rightsizing)
+    #
+    # kind:acm_rightsizing_recommendation_managed_clusters:max shows, per right-sizing recommendation kind, how many managed clusters the ACM hub selected for it.
+    # Expected labels:
+    # - kind: "namespace", "pod", "virtualization" or "workload".
+    - '{__name__="kind:acm_rightsizing_recommendation_managed_clusters:max", kind=~"namespace|pod|virtualization|workload"}'
+    #
     # owners: (@openshift/storage)
     #
     # VMWare vCenter info: version of the vCenter where cluster runs
