@@ -22,6 +22,7 @@ import (
 	"math/big"
 	"time"
 
+	configv1alpha1 "github.com/openshift/api/config/v1alpha1"
 	"github.com/openshift/library-go/pkg/crypto"
 	"github.com/openshift/library-go/pkg/pki"
 	v1 "k8s.io/api/core/v1"
@@ -277,22 +278,35 @@ func RotateGRPCSecret(s *v1.Secret, pkiProvider pki.PKIProfileProvider) error {
 // default is used.
 func resolveKeyGenerator(pkiProvider pki.PKIProfileProvider, certType pki.CertificateType, name string) (crypto.KeyPairGenerator, error) {
 	if pkiProvider != nil {
-		certConfig, err := pki.ResolveCertificateConfig(pkiProvider, certType, name)
-		if err != nil {
+		spec, err := pkiProvider.Config()
+		certConfig, resolveErr := pki.ResolveCertificateConfig(spec.Certificates, certType, name)
+		if err != nil || resolveErr != nil {
 			// TODO: remove this fallback once the PKI resource is
 			// guaranteed to exist when ConfigurablePKI is enabled.
-			klog.V(4).Infof("Failed to resolve PKI profile for %s certificate %q, using default profile: %v", certType, name, err)
-			defaultProfile := pki.DefaultPKIProfile()
-			certConfig, err = pki.ResolveCertificateConfig(pki.NewStaticPKIProfileProvider(&defaultProfile), certType, name)
+			klog.V(4).Infof("Failed to resolve PKI profile for %s certificate %q, using default profile: %v", certType, name, errors.Join(err, resolveErr))
+			fallbackSpec, err := staticProfileProvider(pki.DefaultPKIProfile()).Config()
+			if err != nil {
+				return nil, err
+			}
+			certConfig, err = pki.ResolveCertificateConfig(fallbackSpec.Certificates, certType, name)
 			if err != nil {
 				return nil, err
 			}
 		}
-		if certConfig != nil {
-			return certConfig.Key, nil
-		}
+		return certConfig.Key, nil
 	}
-	return crypto.RSAKeyPairGenerator{Bits: 2048}, nil
+	return crypto.NewRSAKeyPairGenerator(2048)
+}
+
+// staticProfileProvider wraps a deprecated PKIProfile in a pki.ConfigProvider
+// by translating it through the deprecated certificateManagement shape.
+func staticProfileProvider(profile configv1alpha1.PKIProfile) pki.ConfigProvider {
+	return pki.NewStaticConfigProvider(configv1alpha1.PKISpec{
+		CertificateManagement: configv1alpha1.PKICertificateManagement{
+			Mode:   configv1alpha1.PKICertificateManagementModeCustom,
+			Custom: configv1alpha1.CustomPKIPolicy{PKIProfile: profile},
+		},
+	})
 }
 
 // createCertificate creates a new certificate and returns it in x509.Certificate form.
