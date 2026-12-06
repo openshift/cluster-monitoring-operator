@@ -321,17 +321,14 @@ func TestRotateGRPCSecretKeyAlgorithm(t *testing.T) {
 			wantLeafKey: "RSA",
 		},
 		{
-			name: "default PKI profile uses ECDSA",
-			pkiProvider: func() pki.PKIProfileProvider {
-				profile := pki.DefaultPKIProfile()
-				return pki.NewStaticPKIProfileProvider(&profile)
-			}(),
+			name:        "default PKI profile uses ECDSA",
+			pkiProvider: staticProfileProvider(pki.DefaultPKIProfile()),
 			wantCAKey:   "ECDSA",
 			wantLeafKey: "ECDSA",
 		},
 		{
 			name: "custom RSA-4096 profile",
-			pkiProvider: pki.NewStaticPKIProfileProvider(&configv1alpha1.PKIProfile{
+			pkiProvider: staticProfileProvider(configv1alpha1.PKIProfile{
 				Defaults: configv1alpha1.DefaultCertificateConfig{
 					Key: configv1alpha1.KeyConfig{
 						Algorithm: configv1alpha1.KeyAlgorithmRSA,
