@@ -313,6 +313,7 @@ func TestRotateGRPCSecretKeyAlgorithm(t *testing.T) {
 		pkiProvider pki.PKIProfileProvider
 		wantCAKey   string
 		wantLeafKey string
+		wantErr     bool
 	}{
 		{
 			name:        "nil provider uses RSA-2048",
@@ -339,6 +340,11 @@ func TestRotateGRPCSecretKeyAlgorithm(t *testing.T) {
 			wantCAKey:   "RSA",
 			wantLeafKey: "RSA",
 		},
+		{
+			name:        "empty PKI spec fails closed",
+			pkiProvider: pki.NewStaticConfigProvider(configv1alpha1.PKISpec{}),
+			wantErr:     true,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := NewFactory("openshift-monitoring", "openshift-user-workload-monitoring", mustDefaultConfig(), defaultInfrastructureReader(), &fakeProxyReader{}, NewAssets(assetsPath), &APIServerConfig{}, &configv1.Console{})
@@ -347,7 +353,14 @@ func TestRotateGRPCSecretKeyAlgorithm(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if err := RotateGRPCSecret(s, tc.pkiProvider); err != nil {
+			err = RotateGRPCSecret(s, tc.pkiProvider)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatal("expected RotateGRPCSecret to fail, got nil")
+				}
+				return
+			}
+			if err != nil {
 				t.Fatal(err)
 			}
 

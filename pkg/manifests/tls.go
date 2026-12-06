@@ -274,24 +274,18 @@ func RotateGRPCSecret(s *v1.Secret, pkiProvider pki.PKIProfileProvider) error {
 
 // resolveKeyGenerator returns a KeyPairGenerator for the given certificate
 // type and name. When the pkiProvider is non-nil, the key algorithm is
-// resolved from the cluster PKI profile. When nil, the legacy RSA-2048
+// resolved from the cluster PKI configuration, failing when the PKI resource
+// is missing or its configuration is invalid. When nil, the legacy RSA-2048
 // default is used.
 func resolveKeyGenerator(pkiProvider pki.PKIProfileProvider, certType pki.CertificateType, name string) (crypto.KeyPairGenerator, error) {
 	if pkiProvider != nil {
 		spec, err := pkiProvider.Config()
-		certConfig, resolveErr := pki.ResolveCertificateConfig(spec.Certificates, certType, name)
-		if err != nil || resolveErr != nil {
-			// TODO: remove this fallback once the PKI resource is
-			// guaranteed to exist when ConfigurablePKI is enabled.
-			klog.V(4).Infof("Failed to resolve PKI profile for %s certificate %q, using default profile: %v", certType, name, errors.Join(err, resolveErr))
-			fallbackSpec, err := staticProfileProvider(pki.DefaultPKIProfile()).Config()
-			if err != nil {
-				return nil, err
-			}
-			certConfig, err = pki.ResolveCertificateConfig(fallbackSpec.Certificates, certType, name)
-			if err != nil {
-				return nil, err
-			}
+		if err != nil {
+			return nil, err
+		}
+		certConfig, err := pki.ResolveCertificateConfig(spec.Certificates, certType, name)
+		if err != nil {
+			return nil, err
 		}
 		return certConfig.Key, nil
 	}
