@@ -176,7 +176,7 @@ func RotateGRPCSecret(s *v1.Secret, pkiProvider pki.ConfigProvider) error {
 	}
 
 	if curCA == nil {
-		caKeyGen, err := resolveKeyGenerator(pkiProvider, pki.CertificateTypeCA, "monitoring.grpc-tls-signer")
+		caKeyGen, err := resolveKeyGenerator(pkiProvider, pki.CertificateTypeCA, "openshift.io/monitoring.grpc-ca")
 		if err != nil {
 			return fmt.Errorf("error resolving PKI key config for CA: %w", err)
 		}
@@ -224,7 +224,7 @@ func RotateGRPCSecret(s *v1.Secret, pkiProvider pki.ConfigProvider) error {
 	s.Data["ca.key"] = newCAKeyBytes
 
 	{
-		clientKeyGen, err := resolveKeyGenerator(pkiProvider, pki.CertificateTypeClient, "monitoring.grpc-tls-client")
+		clientKeyGen, err := resolveKeyGenerator(pkiProvider, pki.CertificateTypeClient, "openshift.io/monitoring.grpc-client")
 		if err != nil {
 			return fmt.Errorf("error resolving PKI key config for client certificate: %w", err)
 		}
@@ -248,7 +248,7 @@ func RotateGRPCSecret(s *v1.Secret, pkiProvider pki.ConfigProvider) error {
 	}
 
 	{
-		serverKeyGen, err := resolveKeyGenerator(pkiProvider, pki.CertificateTypeServer, "monitoring.grpc-tls-serving")
+		serverKeyGen, err := resolveKeyGenerator(pkiProvider, pki.CertificateTypeServer, "openshift.io/monitoring.grpc-server")
 		if err != nil {
 			return fmt.Errorf("error resolving PKI key config for server certificate: %w", err)
 		}
