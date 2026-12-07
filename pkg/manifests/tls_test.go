@@ -310,7 +310,7 @@ func TestCrossSigningAfterRotation(t *testing.T) {
 func TestRotateGRPCSecretKeyAlgorithm(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
-		pkiProvider pki.PKIProfileProvider
+		pkiProvider pki.ConfigProvider
 		wantCAKey   string
 		wantLeafKey string
 		wantErr     bool
@@ -322,18 +322,33 @@ func TestRotateGRPCSecretKeyAlgorithm(t *testing.T) {
 			wantLeafKey: "RSA",
 		},
 		{
-			name:        "default PKI profile uses ECDSA",
-			pkiProvider: staticProfileProvider(pki.DefaultPKIProfile()),
+			// Mirrors library-go's default policy: ECDSA P-256 for all
+			// certificates, with CA certificates overridden to ECDSA P-384.
+			name: "default PKI policy uses ECDSA",
+			pkiProvider: staticPolicyProvider(configv1alpha1.PKICertificatePolicy{
+				Defaults: configv1alpha1.PKIDefaultCertificateConfig{
+					Key: configv1alpha1.PKIKeyConfig{
+						Algorithm: configv1alpha1.PKIKeyAlgorithmECDSA,
+						ECDSA:     configv1alpha1.PKIECDSAKeyConfig{Curve: configv1alpha1.PKIECDSACurveP256},
+					},
+				},
+				CACertificates: configv1alpha1.PKICertificateConfig{
+					Key: configv1alpha1.PKIKeyConfig{
+						Algorithm: configv1alpha1.PKIKeyAlgorithmECDSA,
+						ECDSA:     configv1alpha1.PKIECDSAKeyConfig{Curve: configv1alpha1.PKIECDSACurveP384},
+					},
+				},
+			}),
 			wantCAKey:   "ECDSA",
 			wantLeafKey: "ECDSA",
 		},
 		{
-			name: "custom RSA-4096 profile",
-			pkiProvider: staticProfileProvider(configv1alpha1.PKIProfile{
-				Defaults: configv1alpha1.DefaultCertificateConfig{
-					Key: configv1alpha1.KeyConfig{
-						Algorithm: configv1alpha1.KeyAlgorithmRSA,
-						RSA:       configv1alpha1.RSAKeyConfig{KeySize: 4096},
+			name: "custom RSA-4096 policy",
+			pkiProvider: staticPolicyProvider(configv1alpha1.PKICertificatePolicy{
+				Defaults: configv1alpha1.PKIDefaultCertificateConfig{
+					Key: configv1alpha1.PKIKeyConfig{
+						Algorithm: configv1alpha1.PKIKeyAlgorithmRSA,
+						RSA:       configv1alpha1.PKIRSAKeyConfig{KeySize: 4096},
 					},
 				},
 			}),

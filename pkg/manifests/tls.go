@@ -143,7 +143,7 @@ func (f *Factory) UserWorkloadMetricsClientCACM(apiAuthConfigmap *v1.ConfigMap) 
 //     This is addressed by re-issuing them at the same time the CA expires.
 //  3. The CA's private key is left out of the thread model as it is not mounted in any pod.
 //     This implementation assumes it can stay immutable and does not need rotation.
-func RotateGRPCSecret(s *v1.Secret, pkiProvider pki.PKIProfileProvider) error {
+func RotateGRPCSecret(s *v1.Secret, pkiProvider pki.ConfigProvider) error {
 	var (
 		curCA, newCA              *crypto.CA
 		curCABytes, crtPresent    = s.Data["ca.crt"]
@@ -176,7 +176,7 @@ func RotateGRPCSecret(s *v1.Secret, pkiProvider pki.PKIProfileProvider) error {
 	}
 
 	if curCA == nil {
-		caKeyGen, err := resolveKeyGenerator(pkiProvider, pki.CertificateTypeSigner, "monitoring.grpc-tls-signer")
+		caKeyGen, err := resolveKeyGenerator(pkiProvider, pki.CertificateTypeCA, "monitoring.grpc-tls-signer")
 		if err != nil {
 			return fmt.Errorf("error resolving PKI key config for CA: %w", err)
 		}
@@ -248,7 +248,7 @@ func RotateGRPCSecret(s *v1.Secret, pkiProvider pki.PKIProfileProvider) error {
 	}
 
 	{
-		serverKeyGen, err := resolveKeyGenerator(pkiProvider, pki.CertificateTypeServing, "monitoring.grpc-tls-serving")
+		serverKeyGen, err := resolveKeyGenerator(pkiProvider, pki.CertificateTypeServer, "monitoring.grpc-tls-serving")
 		if err != nil {
 			return fmt.Errorf("error resolving PKI key config for server certificate: %w", err)
 		}
@@ -277,7 +277,7 @@ func RotateGRPCSecret(s *v1.Secret, pkiProvider pki.PKIProfileProvider) error {
 // resolved from the cluster PKI configuration, failing when the PKI resource
 // is missing or its configuration is invalid. When nil, the legacy RSA-2048
 // default is used.
-func resolveKeyGenerator(pkiProvider pki.PKIProfileProvider, certType pki.CertificateType, name string) (crypto.KeyPairGenerator, error) {
+func resolveKeyGenerator(pkiProvider pki.ConfigProvider, certType pki.CertificateType, name string) (crypto.KeyPairGenerator, error) {
 	if pkiProvider != nil {
 		spec, err := pkiProvider.Config()
 		if err != nil {
@@ -292,14 +292,10 @@ func resolveKeyGenerator(pkiProvider pki.PKIProfileProvider, certType pki.Certif
 	return crypto.NewRSAKeyPairGenerator(2048)
 }
 
-// staticProfileProvider wraps a deprecated PKIProfile in a pki.ConfigProvider
-// by translating it through the deprecated certificateManagement shape.
-func staticProfileProvider(profile configv1alpha1.PKIProfile) pki.ConfigProvider {
+// staticPolicyProvider wraps a certificate policy in a pki.ConfigProvider.
+func staticPolicyProvider(policy configv1alpha1.PKICertificatePolicy) pki.ConfigProvider {
 	return pki.NewStaticConfigProvider(configv1alpha1.PKISpec{
-		CertificateManagement: configv1alpha1.PKICertificateManagement{
-			Mode:   configv1alpha1.PKICertificateManagementModeCustom,
-			Custom: configv1alpha1.CustomPKIPolicy{PKIProfile: profile},
-		},
+		Certificates: policy,
 	})
 }
 
