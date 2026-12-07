@@ -278,18 +278,19 @@ func RotateGRPCSecret(s *v1.Secret, pkiProvider pki.ConfigProvider) error {
 // is missing or its configuration is invalid. When nil, the legacy RSA-2048
 // default is used.
 func resolveKeyGenerator(pkiProvider pki.ConfigProvider, certType pki.CertificateType, name string) (crypto.KeyPairGenerator, error) {
-	if pkiProvider != nil {
-		spec, err := pkiProvider.Config()
-		if err != nil {
-			return nil, err
-		}
-		certConfig, err := pki.ResolveCertificateConfig(spec.Certificates, certType, name)
-		if err != nil {
-			return nil, err
-		}
-		return certConfig.Key, nil
+	if pkiProvider == nil {
+		return crypto.NewRSAKeyPairGenerator(2048)
 	}
-	return crypto.NewRSAKeyPairGenerator(2048)
+
+	spec, err := pkiProvider.Config()
+	if err != nil {
+		return nil, err
+	}
+	certConfig, err := pki.ResolveCertificateConfig(spec.Certificates, certType, name)
+	if err != nil {
+		return nil, err
+	}
+	return certConfig.Key, nil
 }
 
 // staticPolicyProvider wraps a certificate policy in a pki.ConfigProvider.

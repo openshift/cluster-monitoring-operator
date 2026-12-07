@@ -318,8 +318,8 @@ func TestRotateGRPCSecretKeyAlgorithm(t *testing.T) {
 		{
 			name:        "nil provider uses RSA-2048",
 			pkiProvider: nil,
-			wantCAKey:   "RSA",
-			wantLeafKey: "RSA",
+			wantCAKey:   "RSA-2048",
+			wantLeafKey: "RSA-2048",
 		},
 		{
 			// Mirrors library-go's default policy: ECDSA P-256 for all
@@ -339,8 +339,8 @@ func TestRotateGRPCSecretKeyAlgorithm(t *testing.T) {
 					},
 				},
 			}),
-			wantCAKey:   "ECDSA",
-			wantLeafKey: "ECDSA",
+			wantCAKey:   "ECDSA-P-384",
+			wantLeafKey: "ECDSA-P-256",
 		},
 		{
 			name: "custom RSA-4096 policy",
@@ -352,8 +352,8 @@ func TestRotateGRPCSecretKeyAlgorithm(t *testing.T) {
 					},
 				},
 			}),
-			wantCAKey:   "RSA",
-			wantLeafKey: "RSA",
+			wantCAKey:   "RSA-4096",
+			wantLeafKey: "RSA-4096",
 		},
 		{
 			name:        "empty PKI spec fails closed",
@@ -397,7 +397,9 @@ func TestRotateGRPCSecretKeyAlgorithm(t *testing.T) {
 	}
 }
 
-// keyAlgorithm parses a PEM-encoded private key and returns "RSA" or "ECDSA".
+// keyAlgorithm parses a PEM-encoded private key and returns its algorithm and
+// parameters, e.g. "RSA-2048" or "ECDSA-P256", so that assertions also catch
+// wrong key sizes or curves.
 func keyAlgorithm(t *testing.T, pemBytes []byte) string {
 	t.Helper()
 	block, _ := pem.Decode(pemBytes)
@@ -409,21 +411,19 @@ func keyAlgorithm(t *testing.T, pemBytes []byte) string {
 	if err != nil {
 		// Fall back to type-specific parsers.
 		if rsaKey, err := x509.ParsePKCS1PrivateKey(block.Bytes); err == nil {
-			_ = rsaKey
-			return "RSA"
+			return fmt.Sprintf("RSA-%d", rsaKey.N.BitLen())
 		}
 		if ecKey, err := x509.ParseECPrivateKey(block.Bytes); err == nil {
-			_ = ecKey
-			return "ECDSA"
+			return fmt.Sprintf("ECDSA-%s", ecKey.Curve.Params().Name)
 		}
 		t.Fatalf("failed to parse private key: %v", err)
 	}
 
-	switch key.(type) {
+	switch key := key.(type) {
 	case *rsa.PrivateKey:
-		return "RSA"
+		return fmt.Sprintf("RSA-%d", key.N.BitLen())
 	case *ecdsa.PrivateKey:
-		return "ECDSA"
+		return fmt.Sprintf("ECDSA-%s", key.Curve.Params().Name)
 	default:
 		t.Fatalf("unexpected key type: %T", key)
 	}
