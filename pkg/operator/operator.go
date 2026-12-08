@@ -798,6 +798,51 @@ func (o *Operator) setUpgradeable(ctx context.Context, status configv1.Condition
 	}
 }
 
+func (o *Operator) newTaskRunner(factory *manifests.Factory, config *manifests.Config) *tasks.TaskRunner {
+	return tasks.NewTaskRunner(
+		o.client,
+		// Update prometheus-operator before anything else because it is
+		// responsible for managing many other resources (e.g. Prometheus,
+		// Alertmanager, Thanos Ruler, ...). The metrics scraping client CA
+		// and ClusterMonitoringOperatorDeps (shared RBAC Roles/ClusterRoles
+		// and the gRPC TLS secret) should also be created first because they
+		// are referenced by downstream workload tasks.
+		tasks.NewTaskGroup(
+			[]*tasks.TaskSpec{
+				newTaskSpec("MetricsScrapingClientCA", tasks.NewMetricsClientCATask(o.client, factory, config)),
+				newTaskSpec("PrometheusOperator", tasks.NewPrometheusOperatorTask(o.client, factory)),
+				newTaskSpec("ClusterMonitoringOperatorDeps", tasks.NewClusterMonitoringOperatorTask(o.client, factory, config, o.pkiProfileProvider)),
+			}),
+		tasks.NewTaskGroup(
+			[]*tasks.TaskSpec{
+				newTaskSpec("Prometheus", tasks.NewPrometheusTask(o.client, factory, config)),
+				newTaskSpec("Alertmanager", tasks.NewAlertmanagerTask(o.client, factory, config)),
+				newTaskSpec("NodeExporter", tasks.NewNodeExporterTask(o.client, factory)),
+				newTaskSpec("KubeStateMetrics", tasks.NewKubeStateMetricsTask(o.client, factory)),
+				newTaskSpec("OpenshiftStateMetrics", tasks.NewOpenShiftStateMetricsTask(o.client, factory)),
+				newTaskSpec("MetricsServer", tasks.NewMetricsServerTask(o.namespace, o.client, factory, config)),
+				newTaskSpec("TelemeterClient", tasks.NewTelemeterClientTask(o.client, factory, config)),
+				newTaskSpec("ThanosQuerier", tasks.NewThanosQuerierTask(o.client, factory, config)),
+				newTaskSpec("ControlPlaneComponents", tasks.NewControlPlaneTask(o.client, factory, config)),
+				newTaskSpec("ConsolePluginComponents", tasks.NewMonitoringPluginTask(o.client, factory, config)),
+				// Tried to run the UWM prom-operator in the first group, but some e2e tests started failing.
+				newUWMTaskSpec("PrometheusOperator", tasks.NewPrometheusOperatorUserWorkloadTask(o.client, factory, config)),
+				newUWMTaskSpec("Prometheus", tasks.NewPrometheusUserWorkloadTask(o.client, factory, config)),
+				newUWMTaskSpec("Alertmanager", tasks.NewAlertmanagerUserWorkloadTask(o.client, factory, config)),
+				newUWMTaskSpec("ThanosRuler", tasks.NewThanosRulerUserWorkloadTask(o.client, factory, config)),
+			}),
+		// The shared configmap depends on resources being created by the previous tasks hence run it last.
+		// Deploy the default deny network policy at the end to ensure that traffic is not unintentionally blocked during upgrades before the per-component network policies are in place.
+		tasks.NewTaskGroup(
+			[]*tasks.TaskSpec{
+				newTaskSpec("ConfigurationSharing", tasks.NewConfigSharingTask(o.client, factory, config)),
+				newTaskSpec("DefaultDenyNetworkPolicy", tasks.NewDefaultDenyNetworkPolicyTask(o.client, factory, config)),
+				newUWMTaskSpec("DefaultDenyUserWorkloadNetworkPolicy", tasks.NewDefaultDenyUserWorkloadNetworkPolicyTask(o.client, factory, config)),
+			},
+		),
+	)
+}
+
 func (o *Operator) sync(ctx context.Context) error {
 	config, warnings, err := o.Config(ctx)
 
@@ -837,46 +882,7 @@ func (o *Operator) sync(ctx context.Context) error {
 		consoleConfig,
 	)
 
-	tl := tasks.NewTaskRunner(
-		o.client,
-		// Update prometheus-operator before anything else because it is
-		// responsible for managing many other resources (e.g. Prometheus,
-		// Alertmanager, Thanos Ruler, ...). The metrics scraping client CA
-		// should also be created first because it is referenced by Prometheus.
-		tasks.NewTaskGroup(
-			[]*tasks.TaskSpec{
-				newTaskSpec("MetricsScrapingClientCA", tasks.NewMetricsClientCATask(o.client, factory, config)),
-				newTaskSpec("PrometheusOperator", tasks.NewPrometheusOperatorTask(o.client, factory)),
-			}),
-		tasks.NewTaskGroup(
-			[]*tasks.TaskSpec{
-				newTaskSpec("ClusterMonitoringOperatorDeps", tasks.NewClusterMonitoringOperatorTask(o.client, factory, config, o.pkiProfileProvider)),
-				newTaskSpec("Prometheus", tasks.NewPrometheusTask(o.client, factory, config)),
-				newTaskSpec("Alertmanager", tasks.NewAlertmanagerTask(o.client, factory, config)),
-				newTaskSpec("NodeExporter", tasks.NewNodeExporterTask(o.client, factory)),
-				newTaskSpec("KubeStateMetrics", tasks.NewKubeStateMetricsTask(o.client, factory)),
-				newTaskSpec("OpenshiftStateMetrics", tasks.NewOpenShiftStateMetricsTask(o.client, factory)),
-				newTaskSpec("MetricsServer", tasks.NewMetricsServerTask(o.namespace, o.client, factory, config)),
-				newTaskSpec("TelemeterClient", tasks.NewTelemeterClientTask(o.client, factory, config)),
-				newTaskSpec("ThanosQuerier", tasks.NewThanosQuerierTask(o.client, factory, config)),
-				newTaskSpec("ControlPlaneComponents", tasks.NewControlPlaneTask(o.client, factory, config)),
-				newTaskSpec("ConsolePluginComponents", tasks.NewMonitoringPluginTask(o.client, factory, config)),
-				// Tried to run the UWM prom-operator in the first group, but some e2e tests started failing.
-				newUWMTaskSpec("PrometheusOperator", tasks.NewPrometheusOperatorUserWorkloadTask(o.client, factory, config)),
-				newUWMTaskSpec("Prometheus", tasks.NewPrometheusUserWorkloadTask(o.client, factory, config)),
-				newUWMTaskSpec("Alertmanager", tasks.NewAlertmanagerUserWorkloadTask(o.client, factory, config)),
-				newUWMTaskSpec("ThanosRuler", tasks.NewThanosRulerUserWorkloadTask(o.client, factory, config)),
-			}),
-		// The shared configmap depends on resources being created by the previous tasks hence run it last.
-		// Deploy the default deny network policy at the end to ensure that traffic is not unintentionally blocked during upgrades before the per-component network policies are in place.
-		tasks.NewTaskGroup(
-			[]*tasks.TaskSpec{
-				newTaskSpec("ConfigurationSharing", tasks.NewConfigSharingTask(o.client, factory, config)),
-				newTaskSpec("DefaultDenyNetworkPolicy", tasks.NewDefaultDenyNetworkPolicyTask(o.client, factory, config)),
-				newUWMTaskSpec("DefaultDenyUserWorkloadNetworkPolicy", tasks.NewDefaultDenyUserWorkloadNetworkPolicyTask(o.client, factory, config)),
-			},
-		),
-	)
+	tl := o.newTaskRunner(factory, config)
 	klog.Info("Updating ClusterOperator status to InProgress.")
 	err = o.client.StatusReporter().SetRollOutInProgress(ctx)
 	if err != nil {
