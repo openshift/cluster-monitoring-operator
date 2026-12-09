@@ -1027,16 +1027,19 @@ func wrapWithResourcef(kind string, name types.NamespacedName, format string, a 
 }
 
 // validatePrometheusResource is a helper method for ValidatePrometheus.
-// It returns true only when the Prometheus resource is available and reconciled.
+// It returns true when polling should stop: either the Prometheus resource is
+// available and reconciled (nil errors) or the resource does not exist (non-nil
+// errors).
 // NOTE: this function is refactored out of wait.Poll for testing
 func (c Client) validatePrometheusResource(ctx context.Context, prom types.NamespacedName) (bool, []error) {
 	p, err := c.mclient.MonitoringV1().Prometheuses(prom.Namespace).Get(ctx, prom.Name, metav1.GetOptions{})
 	if err != nil {
-		err = wrapWithResourcef("Prometheus", prom, "failed to get: %w", err)
+		wrapped := wrapWithResourcef("Prometheus", prom, "failed to get: %w", err)
 		// Report Degraded=Unknown and Unavailable=Unknown if the API request failed.
-		return false, []error{
-			NewUnknownAvailabiltyError(err.Error()),
-			NewUnknownDegradedError(err.Error()),
+		// Stop polling if the Prometheus resource does not exist.
+		return apierrors.IsNotFound(err), []error{
+			NewUnknownAvailabiltyError(wrapped.Error()),
+			NewUnknownDegradedError(wrapped.Error()),
 		}
 	}
 
@@ -1084,17 +1087,28 @@ func (c Client) validatePrometheusResource(ctx context.Context, prom types.Names
 // ValidatePrometheus returns a nil error if the Prometheus object is fully available.
 // Otherwise, it returns an aggregated error with one or multiple StateErrors.
 func (c *Client) ValidatePrometheus(ctx context.Context, promNsName types.NamespacedName) error {
-	validationErrors := []error{}
+	return c.validatePrometheus(ctx, promNsName, 10*time.Second)
+}
+
+func (c *Client) validatePrometheus(ctx context.Context, promNsName types.NamespacedName, pollInterval time.Duration) error {
+	var validationErrors []error
 
 	pollErr := Poll(ctx, func(ctx context.Context) (bool, error) {
 		var done bool
 		done, validationErrors = c.validatePrometheusResource(ctx, promNsName)
+		if done && len(validationErrors) > 0 {
+			return false, apiutilerrors.NewAggregate(validationErrors)
+		}
 
 		return done, nil
-	}, WithPollInterval(10*time.Second))
+	}, WithPollInterval(pollInterval))
 
 	if pollErr != nil {
-		return apiutilerrors.NewAggregate(validationErrors)
+		if len(validationErrors) > 0 {
+			return apiutilerrors.NewAggregate(validationErrors)
+		}
+
+		return pollErr
 	}
 
 	return nil
