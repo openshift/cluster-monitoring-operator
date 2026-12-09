@@ -310,37 +310,55 @@ func TestCrossSigningAfterRotation(t *testing.T) {
 func TestRotateGRPCSecretKeyAlgorithm(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
-		pkiProvider pki.PKIProfileProvider
+		pkiProvider pki.ConfigProvider
 		wantCAKey   string
 		wantLeafKey string
+		wantErr     bool
 	}{
 		{
 			name:        "nil provider uses RSA-2048",
 			pkiProvider: nil,
-			wantCAKey:   "RSA",
-			wantLeafKey: "RSA",
+			wantCAKey:   "RSA-2048",
+			wantLeafKey: "RSA-2048",
 		},
 		{
-			name: "default PKI profile uses ECDSA",
-			pkiProvider: func() pki.PKIProfileProvider {
-				profile := pki.DefaultPKIProfile()
-				return pki.NewStaticPKIProfileProvider(&profile)
-			}(),
-			wantCAKey:   "ECDSA",
-			wantLeafKey: "ECDSA",
-		},
-		{
-			name: "custom RSA-4096 profile",
-			pkiProvider: pki.NewStaticPKIProfileProvider(&configv1alpha1.PKIProfile{
-				Defaults: configv1alpha1.DefaultCertificateConfig{
-					Key: configv1alpha1.KeyConfig{
-						Algorithm: configv1alpha1.KeyAlgorithmRSA,
-						RSA:       configv1alpha1.RSAKeyConfig{KeySize: 4096},
+			// Mirrors library-go's default policy: ECDSA P-256 for all
+			// certificates, with CA certificates overridden to ECDSA P-384.
+			name: "default PKI policy uses ECDSA",
+			pkiProvider: staticPolicyProvider(configv1alpha1.PKICertificatePolicy{
+				Defaults: configv1alpha1.PKIDefaultCertificateConfig{
+					Key: configv1alpha1.PKIKeyConfig{
+						Algorithm: configv1alpha1.PKIKeyAlgorithmECDSA,
+						ECDSA:     configv1alpha1.PKIECDSAKeyConfig{Curve: configv1alpha1.PKIECDSACurveP256},
+					},
+				},
+				CACertificates: configv1alpha1.PKICertificateConfig{
+					Key: configv1alpha1.PKIKeyConfig{
+						Algorithm: configv1alpha1.PKIKeyAlgorithmECDSA,
+						ECDSA:     configv1alpha1.PKIECDSAKeyConfig{Curve: configv1alpha1.PKIECDSACurveP384},
 					},
 				},
 			}),
-			wantCAKey:   "RSA",
-			wantLeafKey: "RSA",
+			wantCAKey:   "ECDSA-P-384",
+			wantLeafKey: "ECDSA-P-256",
+		},
+		{
+			name: "custom RSA-4096 policy",
+			pkiProvider: staticPolicyProvider(configv1alpha1.PKICertificatePolicy{
+				Defaults: configv1alpha1.PKIDefaultCertificateConfig{
+					Key: configv1alpha1.PKIKeyConfig{
+						Algorithm: configv1alpha1.PKIKeyAlgorithmRSA,
+						RSA:       configv1alpha1.PKIRSAKeyConfig{KeySize: 4096},
+					},
+				},
+			}),
+			wantCAKey:   "RSA-4096",
+			wantLeafKey: "RSA-4096",
+		},
+		{
+			name:        "empty PKI spec fails closed",
+			pkiProvider: pki.NewStaticConfigProvider(configv1alpha1.PKISpec{}),
+			wantErr:     true,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -350,7 +368,14 @@ func TestRotateGRPCSecretKeyAlgorithm(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if err := RotateGRPCSecret(s, tc.pkiProvider); err != nil {
+			err = RotateGRPCSecret(s, tc.pkiProvider)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatal("expected RotateGRPCSecret to fail, got nil")
+				}
+				return
+			}
+			if err != nil {
 				t.Fatal(err)
 			}
 
@@ -372,7 +397,9 @@ func TestRotateGRPCSecretKeyAlgorithm(t *testing.T) {
 	}
 }
 
-// keyAlgorithm parses a PEM-encoded private key and returns "RSA" or "ECDSA".
+// keyAlgorithm parses a PEM-encoded private key and returns its algorithm and
+// parameters, e.g. "RSA-2048" or "ECDSA-P256", so that assertions also catch
+// wrong key sizes or curves.
 func keyAlgorithm(t *testing.T, pemBytes []byte) string {
 	t.Helper()
 	block, _ := pem.Decode(pemBytes)
@@ -384,21 +411,19 @@ func keyAlgorithm(t *testing.T, pemBytes []byte) string {
 	if err != nil {
 		// Fall back to type-specific parsers.
 		if rsaKey, err := x509.ParsePKCS1PrivateKey(block.Bytes); err == nil {
-			_ = rsaKey
-			return "RSA"
+			return fmt.Sprintf("RSA-%d", rsaKey.N.BitLen())
 		}
 		if ecKey, err := x509.ParseECPrivateKey(block.Bytes); err == nil {
-			_ = ecKey
-			return "ECDSA"
+			return fmt.Sprintf("ECDSA-%s", ecKey.Curve.Params().Name)
 		}
 		t.Fatalf("failed to parse private key: %v", err)
 	}
 
-	switch key.(type) {
+	switch key := key.(type) {
 	case *rsa.PrivateKey:
-		return "RSA"
+		return fmt.Sprintf("RSA-%d", key.N.BitLen())
 	case *ecdsa.PrivateKey:
-		return "ECDSA"
+		return fmt.Sprintf("ECDSA-%s", key.Curve.Params().Name)
 	default:
 		t.Fatalf("unexpected key type: %T", key)
 	}
