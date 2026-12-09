@@ -1,26 +1,23 @@
 package pki
 
-// CertificateType identifies the category of a certificate for configuration
-// resolution. Values follow the vocabulary of the PKI API's certificates
-// section.
+// CertificateType identifies the category of a certificate for profile resolution.
 type CertificateType string
 
 const (
-	// CertificateTypeCA identifies certificate authority (CA) certificates
+	// CertificateTypeSigner identifies certificate authority (CA) certificates
 	// that sign other certificates.
-	CertificateTypeCA CertificateType = "ca"
+	CertificateTypeSigner CertificateType = "signer"
 
-	// CertificateTypeServer identifies TLS server certificates used to serve
+	// CertificateTypeServing identifies TLS server certificates used to serve
 	// HTTPS endpoints.
-	CertificateTypeServer CertificateType = "server"
+	CertificateTypeServing CertificateType = "serving"
 
-	// CertificateTypeClient identifies client authentication certificates
-	// used to authenticate to servers.
+	// CertificateTypeClient identifies client authentication certificates used
+	// to authenticate to servers.
 	CertificateTypeClient CertificateType = "client"
 
-	// CertificateTypePeer identifies certificates used for both server and
-	// client authentication. When no named override matches the certificate's
-	// name, the resolved key configuration is the stronger of the server and
-	// client configurations.
+	// CertificateTypePeer identifies certificates used for both server and client
+	// authentication. The resolved key configuration is the stronger of the
+	// serving and client configurations.
 	CertificateTypePeer CertificateType = "peer"
 )
