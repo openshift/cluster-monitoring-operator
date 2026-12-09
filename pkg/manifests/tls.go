@@ -22,7 +22,6 @@ import (
 	"math/big"
 	"time"
 
-	configv1alpha1 "github.com/openshift/api/config/v1alpha1"
 	"github.com/openshift/library-go/pkg/crypto"
 	"github.com/openshift/library-go/pkg/pki"
 	v1 "k8s.io/api/core/v1"
@@ -143,7 +142,7 @@ func (f *Factory) UserWorkloadMetricsClientCACM(apiAuthConfigmap *v1.ConfigMap) 
 //     This is addressed by re-issuing them at the same time the CA expires.
 //  3. The CA's private key is left out of the thread model as it is not mounted in any pod.
 //     This implementation assumes it can stay immutable and does not need rotation.
-func RotateGRPCSecret(s *v1.Secret, pkiProvider pki.ConfigProvider) error {
+func RotateGRPCSecret(s *v1.Secret, pkiProvider pki.PKIProfileProvider) error {
 	var (
 		curCA, newCA              *crypto.CA
 		curCABytes, crtPresent    = s.Data["ca.crt"]
@@ -176,7 +175,7 @@ func RotateGRPCSecret(s *v1.Secret, pkiProvider pki.ConfigProvider) error {
 	}
 
 	if curCA == nil {
-		caKeyGen, err := resolveKeyGenerator(pkiProvider, pki.CertificateTypeCA, "openshift.io/monitoring.grpc-ca")
+		caKeyGen, err := resolveKeyGenerator(pkiProvider, pki.CertificateTypeSigner, "monitoring.grpc-tls-signer")
 		if err != nil {
 			return fmt.Errorf("error resolving PKI key config for CA: %w", err)
 		}
@@ -224,7 +223,7 @@ func RotateGRPCSecret(s *v1.Secret, pkiProvider pki.ConfigProvider) error {
 	s.Data["ca.key"] = newCAKeyBytes
 
 	{
-		clientKeyGen, err := resolveKeyGenerator(pkiProvider, pki.CertificateTypeClient, "openshift.io/monitoring.grpc-client")
+		clientKeyGen, err := resolveKeyGenerator(pkiProvider, pki.CertificateTypeClient, "monitoring.grpc-tls-client")
 		if err != nil {
 			return fmt.Errorf("error resolving PKI key config for client certificate: %w", err)
 		}
@@ -248,7 +247,7 @@ func RotateGRPCSecret(s *v1.Secret, pkiProvider pki.ConfigProvider) error {
 	}
 
 	{
-		serverKeyGen, err := resolveKeyGenerator(pkiProvider, pki.CertificateTypeServer, "openshift.io/monitoring.grpc-server")
+		serverKeyGen, err := resolveKeyGenerator(pkiProvider, pki.CertificateTypeServing, "monitoring.grpc-tls-serving")
 		if err != nil {
 			return fmt.Errorf("error resolving PKI key config for server certificate: %w", err)
 		}
@@ -274,30 +273,26 @@ func RotateGRPCSecret(s *v1.Secret, pkiProvider pki.ConfigProvider) error {
 
 // resolveKeyGenerator returns a KeyPairGenerator for the given certificate
 // type and name. When the pkiProvider is non-nil, the key algorithm is
-// resolved from the cluster PKI configuration, failing when the PKI resource
-// is missing or its configuration is invalid. When nil, the legacy RSA-2048
+// resolved from the cluster PKI profile. When nil, the legacy RSA-2048
 // default is used.
-func resolveKeyGenerator(pkiProvider pki.ConfigProvider, certType pki.CertificateType, name string) (crypto.KeyPairGenerator, error) {
-	if pkiProvider == nil {
-		return crypto.NewRSAKeyPairGenerator(2048)
+func resolveKeyGenerator(pkiProvider pki.PKIProfileProvider, certType pki.CertificateType, name string) (crypto.KeyPairGenerator, error) {
+	if pkiProvider != nil {
+		certConfig, err := pki.ResolveCertificateConfig(pkiProvider, certType, name)
+		if err != nil {
+			// TODO: remove this fallback once the PKI resource is
+			// guaranteed to exist when ConfigurablePKI is enabled.
+			klog.V(4).Infof("Failed to resolve PKI profile for %s certificate %q, using default profile: %v", certType, name, err)
+			defaultProfile := pki.DefaultPKIProfile()
+			certConfig, err = pki.ResolveCertificateConfig(pki.NewStaticPKIProfileProvider(&defaultProfile), certType, name)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if certConfig != nil {
+			return certConfig.Key, nil
+		}
 	}
-
-	spec, err := pkiProvider.Config()
-	if err != nil {
-		return nil, err
-	}
-	certConfig, err := pki.ResolveCertificateConfig(spec.Certificates, certType, name)
-	if err != nil {
-		return nil, err
-	}
-	return certConfig.Key, nil
-}
-
-// staticPolicyProvider wraps a certificate policy in a pki.ConfigProvider.
-func staticPolicyProvider(policy configv1alpha1.PKICertificatePolicy) pki.ConfigProvider {
-	return pki.NewStaticConfigProvider(configv1alpha1.PKISpec{
-		Certificates: policy,
-	})
+	return crypto.RSAKeyPairGenerator{Bits: 2048}, nil
 }
 
 // createCertificate creates a new certificate and returns it in x509.Certificate form.

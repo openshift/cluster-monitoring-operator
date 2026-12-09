@@ -31,14 +31,14 @@ type ClusterMonitoringOperatorTask struct {
 	client             *client.Client
 	factory            *manifests.Factory
 	config             *manifests.Config
-	pkiProfileProvider pki.ConfigProvider
+	pkiProfileProvider pki.PKIProfileProvider
 }
 
 func NewClusterMonitoringOperatorTask(
 	client *client.Client,
 	factory *manifests.Factory,
 	config *manifests.Config,
-	pkiProfileProvider pki.ConfigProvider,
+	pkiProfileProvider pki.PKIProfileProvider,
 ) *ClusterMonitoringOperatorTask {
 	return &ClusterMonitoringOperatorTask{
 		client:             client,
