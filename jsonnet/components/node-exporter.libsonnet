@@ -47,6 +47,15 @@ local acceleratorsConfigData = [
       { pciID: '0x2bb5', modelName: 'Blackwell RTX PRO 6000' },
       { pciID: '0x2941', modelName: 'Blackwell GB100' },
       { pciID: '0x2335', modelName: 'NVIDIA H200' },
+      { pciID: '0x1eb8', modelName: 'NVIDIA T4' },
+      { pciID: '0x2329', modelName: 'NVIDIA H20' },
+      { pciID: '0x232c', modelName: 'NVIDIA H20 HBM3e' },
+      { pciID: '0x2342', modelName: 'NVIDIA GH200' },
+      { pciID: '0x2348', modelName: 'NVIDIA GH200 144GB HBM3e' },
+      { pciID: '0x2901', modelName: 'NVIDIA B200' },
+      { pciID: '0x2909', modelName: 'NVIDIA HGX B200 168GB' },
+      { pciID: '0x290a', modelName: 'NVIDIA B200' },
+      { pciID: '0x2c3a', modelName: 'NVIDIA RTX PRO 4500 Blackwell Server Edition' },
     ],
   },
   {
@@ -70,6 +79,8 @@ local acceleratorsConfigData = [
     models: [
       { pciID: '0x1000', modelName: 'Gaudi 1' },
       { pciID: '0x1020', modelName: 'Gaudi 2' },
+      { pciID: '0x1060', modelName: 'Gaudi 3' },
+      { pciID: '0x1063', modelName: 'Gaudi 3 PCIe Add-In Card' },
     ],
   },
   {
@@ -99,10 +110,20 @@ local acceleratorsConfigData = [
     ],
   },
   {
-    vendorName: 'Mellanox',
-    vendorID: '0x15b3',
+    vendorName: 'IBM',
+    vendorID: '0x1014',
     models: [
-      { pciID: '0xa2dc', modelName: 'BlueField-3 integrated ConnectX-7' },
+      { pciID: '0x06a7', modelName: 'IBM Spyre' },
+      { pciID: '0x06a8', modelName: 'IBM Spyre VF' },
+    ],
+  },
+  {
+    vendorName: 'AWS',
+    vendorID: '0x1d0f',
+    models: [
+      { pciID: '0x7264', modelName: 'AWS Inferentia2' },
+      { pciID: '0x7164', modelName: 'AWS Trainium' },
+      { pciID: '0x7364', modelName: 'AWS Trainium2' },
     ],
   },
 
