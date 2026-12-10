@@ -181,7 +181,7 @@ type Operator struct {
 	telemetryMatches          []string
 	remoteWrite               bool
 	clusterMonitoringConfig   bool
-	pkiProfileProvider        pki.PKIProfileProvider
+	pkiProfileProvider        pki.ConfigProvider
 
 	apiServerConfig *manifests.APIServerConfig
 
@@ -465,7 +465,7 @@ func New(
 			// rotation cycle.
 			pkiInformer := configInformers.Config().V1alpha1().PKIs()
 			o.informers = append(o.informers, pkiInformer.Informer())
-			o.pkiProfileProvider = pki.NewClusterPKIProfileProvider(pkiInformer.Lister())
+			o.pkiProfileProvider = pki.NewClusterConfigProvider(pkiInformer.Lister())
 		}
 	case <-time.After(1 * time.Minute):
 		return nil, fmt.Errorf("timed out waiting for FeatureGate detection")
