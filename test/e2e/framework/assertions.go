@@ -317,6 +317,9 @@ func (f *Framework) AssertThanosRulerExistsFunc(name, namespace string) func(t *
 
 func (f *Framework) AssertPrometheusExistsFunc(name, namespace string) func(t *testing.T) {
 	return func(t *testing.T) {
+		assertResourceExists(t, func() (metav1.Object, error) {
+			return f.MonitoringClient.Prometheuses(namespace).Get(ctx, name, metav1.GetOptions{})
+		})
 		err := f.OperatorClient.ValidatePrometheus(ctx, types.NamespacedName{
 			Name:      name,
 			Namespace: namespace,
