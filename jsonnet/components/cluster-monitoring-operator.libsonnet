@@ -345,6 +345,23 @@ function(params) {
         verbs: ['create', 'get', 'list', 'watch', 'update', 'delete'],
       },
       {
+        // Needed to create the monitoring-plugin Role which grants
+        // lease permissions to the plugin's service account: RBAC's
+        // privilege escalation admission requires the operator to hold
+        // every permission it grants.
+        apiGroups: ['coordination.k8s.io'],
+        resources: ['leases'],
+        verbs: ['create'],
+      },
+      {
+        // Reads and updates are restricted to the metrics lease
+        // granted by the plugin Role.
+        apiGroups: ['coordination.k8s.io'],
+        resources: ['leases'],
+        resourceNames: ['monitoring-plugin-metrics'],
+        verbs: ['get', 'update'],
+      },
+      {
         apiGroups: ['policy'],
         resources: ['poddisruptionbudgets'],
         verbs: ['create', 'get', 'update', 'delete'],

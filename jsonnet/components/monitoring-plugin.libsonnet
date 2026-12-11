@@ -141,6 +141,186 @@ function(params)
       },
     },
 
+    // Read-only access required by the alert metrics collector, which
+    // runs irrespective of the alerts management feature gate.
+    clusterRole: {
+      apiVersion: 'rbac.authorization.k8s.io/v1',
+      kind: 'ClusterRole',
+      metadata: $.metadata(noNamespace=true),
+      rules: [
+        {
+          apiGroups: ['monitoring.coreos.com'],
+          resources: ['prometheusrules'],
+          verbs: ['get', 'list', 'watch'],
+        },
+        {
+          apiGroups: [''],
+          resources: ['namespaces'],
+          verbs: ['get', 'list', 'watch'],
+        },
+      ],
+    },
+
+    clusterRoleBinding: {
+      apiVersion: 'rbac.authorization.k8s.io/v1',
+      kind: 'ClusterRoleBinding',
+      metadata: $.metadata(noNamespace=true),
+      roleRef: {
+        apiGroup: 'rbac.authorization.k8s.io',
+        kind: 'ClusterRole',
+        name: $._config.name,
+      },
+      subjects: [
+        {
+          kind: 'ServiceAccount',
+          name: $._config.name,
+          namespace: $._config.namespace,
+        },
+      ],
+    },
+
+    // Access required by the alert metrics collector, which runs
+    // irrespective of the alerts management feature gate.
+    role: {
+      apiVersion: 'rbac.authorization.k8s.io/v1',
+      kind: 'Role',
+      metadata: $.metadata(),
+      rules: [
+        {
+          apiGroups: ['monitoring.openshift.io'],
+          resources: ['alertrelabelconfigs'],
+          verbs: ['get', 'list', 'watch'],
+        },
+        {
+          apiGroups: [''],
+          resources: ['configmaps'],
+          verbs: ['get', 'list', 'watch'],
+        },
+        {
+          // The plugin reads the secret with a get on its name and polls
+          // for changes: a get on a named secret keeps the permission
+          // surface to a single verb on a single secret.
+          apiGroups: [''],
+          resources: ['secrets'],
+          resourceNames: ['alert-relabel-configs'],
+          verbs: ['get'],
+        },
+        {
+          apiGroups: ['coordination.k8s.io'],
+          resources: ['leases'],
+          verbs: ['create'],
+        },
+        {
+          apiGroups: ['coordination.k8s.io'],
+          resources: ['leases'],
+          resourceNames: ['monitoring-plugin-metrics'],
+          verbs: ['get', 'update'],
+        },
+        {
+          apiGroups: ['route.openshift.io'],
+          resources: ['routes'],
+          resourceNames: ['alertmanager-main', 'prometheus-k8s'],
+          verbs: ['get'],
+        },
+      ],
+    },
+
+    roleBinding: {
+      apiVersion: 'rbac.authorization.k8s.io/v1',
+      kind: 'RoleBinding',
+      metadata: $.metadata(),
+      roleRef: {
+        apiGroup: 'rbac.authorization.k8s.io',
+        kind: 'Role',
+        name: $._config.name,
+      },
+      subjects: [
+        {
+          kind: 'ServiceAccount',
+          name: $._config.name,
+          namespace: $._config.namespace,
+        },
+      ],
+    },
+
+    // Read-only access required by the alerts management API, reconciled
+    // only when the alerts management feature gate is enabled. The plugin
+    // serves the API with its service account but performs all mutations
+    // with the requesting user's token.
+    alertsManagementRole: {
+      apiVersion: 'rbac.authorization.k8s.io/v1',
+      kind: 'Role',
+      metadata: $.metadata() + {
+        name: $._config.name + '-alerts-management',
+      },
+      rules: [
+        {
+          apiGroups: ['monitoring.openshift.io'],
+          resources: ['alertingrules'],
+          verbs: ['get'],
+        },
+      ],
+    },
+
+    alertsManagementRoleBinding: {
+      apiVersion: 'rbac.authorization.k8s.io/v1',
+      kind: 'RoleBinding',
+      metadata: $.metadata() + {
+        name: $._config.name + '-alerts-management',
+      },
+      roleRef: {
+        apiGroup: 'rbac.authorization.k8s.io',
+        kind: 'Role',
+        name: $._config.name + '-alerts-management',
+      },
+      subjects: [
+        {
+          kind: 'ServiceAccount',
+          name: $._config.name,
+          namespace: $._config.namespace,
+        },
+      ],
+    },
+
+    // Read-only access to the user workload monitoring alertmanager route
+    // required by the alert metrics collector and the alerts management
+    // API.
+    userWorkloadRole: {
+      apiVersion: 'rbac.authorization.k8s.io/v1',
+      kind: 'Role',
+      metadata: $.metadata() + {
+        namespace: cfg.namespaceUserWorkload,
+      },
+      rules: [
+        {
+          apiGroups: ['route.openshift.io'],
+          resources: ['routes'],
+          resourceNames: ['alertmanager-user-workload'],
+          verbs: ['get'],
+        },
+      ],
+    },
+
+    userWorkloadRoleBinding: {
+      apiVersion: 'rbac.authorization.k8s.io/v1',
+      kind: 'RoleBinding',
+      metadata: $.metadata() + {
+        namespace: cfg.namespaceUserWorkload,
+      },
+      roleRef: {
+        apiGroup: 'rbac.authorization.k8s.io',
+        kind: 'Role',
+        name: $._config.name,
+      },
+      subjects: [
+        {
+          kind: 'ServiceAccount',
+          name: $._config.name,
+          namespace: $._config.namespace,
+        },
+      ],
+    },
+
     servicePort(name, port, targetPort):: {
       name: name,
       port: port,
@@ -234,7 +414,7 @@ function(params)
                   '--key=' + tlsKeyPath,
                   '--client-ca-file=/etc/tls/client/client-ca.crt',
                   '--tls-cipher-suites=' + cfg.tlsCipherSuites,
-                  '--features=alerting,legacy-dashboards,targets,metrics',
+                  '--features=alerting,legacy-dashboards,targets,metrics,alert-metrics',
                 ],
                 command: [
                   '/opt/app-root/plugin-backend',
