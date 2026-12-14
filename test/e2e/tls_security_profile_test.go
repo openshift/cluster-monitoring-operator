@@ -30,8 +30,8 @@ import (
 )
 
 func atLeastVersionTLS12(v string) string {
-	if crypto.TLSVersionOrDie(v) < crypto.TLSVersionOrDie("VersionTLS12") {
-		return "VersionTLS12"
+	if crypto.TLSVersionOrDie(v) < crypto.TLSVersionOrDie(string(configv1.VersionTLS12)) {
+		return string(configv1.VersionTLS12)
 	}
 
 	return v
@@ -40,48 +40,60 @@ func atLeastVersionTLS12(v string) string {
 // TestDefaultTLSSecurityProfileConfiguration exercises the TLS profile configuration.
 // Don't rename the test because the monitoring-plugin CI targets it specifically.
 func TestDefaultTLSSecurityProfileConfiguration(t *testing.T) {
+	// Retrieve the TLS settings from the API server configuration.
+	apiServerConfig, err := f.OperatorClient.GetAPIServerConfig(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	profile := configv1.TLSProfileIntermediateType
+	if apiServerConfig.Spec.TLSSecurityProfile != nil {
+		profile = apiServerConfig.Spec.TLSSecurityProfile.Type
+	}
+	ciphers := configv1.TLSProfiles[profile].Ciphers
+	minTLSVersion := string(configv1.TLSProfiles[profile].MinTLSVersion)
 	// The admission webhook supports only TLS versions >= 1.2.
 	assertCorrectTLSConfiguration(t, "prometheus-operator-admission-webhook", "deployment",
 		manifests.PrometheusOperatorWebTLSCipherSuitesFlag,
-		manifests.PrometheusOperatorWebTLSMinTLSVersionFlag, configv1.TLSProfiles[configv1.TLSProfileIntermediateType].Ciphers,
-		atLeastVersionTLS12("VersionTLS12"))
+		manifests.PrometheusOperatorWebTLSMinTLSVersionFlag, ciphers,
+		atLeastVersionTLS12(minTLSVersion))
 	assertCorrectTLSConfiguration(t, "prometheus-operator", "deployment",
 		manifests.KubeRbacProxyTLSCipherSuitesFlag,
-		manifests.KubeRbacProxyMinTLSVersionFlag, configv1.TLSProfiles[configv1.TLSProfileIntermediateType].Ciphers, "VersionTLS12")
+		manifests.KubeRbacProxyMinTLSVersionFlag, ciphers, minTLSVersion)
 	assertCorrectTLSConfiguration(t, "kube-state-metrics", "deployment",
 		manifests.KubeRbacProxyTLSCipherSuitesFlag,
-		manifests.KubeRbacProxyMinTLSVersionFlag, configv1.TLSProfiles[configv1.TLSProfileIntermediateType].Ciphers, "VersionTLS12")
+		manifests.KubeRbacProxyMinTLSVersionFlag, ciphers, minTLSVersion)
 	assertCorrectTLSConfiguration(t, "openshift-state-metrics", "deployment",
 		manifests.KubeRbacProxyTLSCipherSuitesFlag,
-		manifests.KubeRbacProxyMinTLSVersionFlag, configv1.TLSProfiles[configv1.TLSProfileIntermediateType].Ciphers, "VersionTLS12")
+		manifests.KubeRbacProxyMinTLSVersionFlag, ciphers, minTLSVersion)
 	assertCorrectTLSConfiguration(t, "node-exporter", "daemonset",
 		manifests.KubeRbacProxyTLSCipherSuitesFlag,
-		manifests.KubeRbacProxyMinTLSVersionFlag, configv1.TLSProfiles[configv1.TLSProfileIntermediateType].Ciphers, "VersionTLS12")
+		manifests.KubeRbacProxyMinTLSVersionFlag, ciphers, minTLSVersion)
 	assertCorrectTLSConfiguration(t, "telemeter-client", "deployment",
 		manifests.KubeRbacProxyTLSCipherSuitesFlag,
-		manifests.KubeRbacProxyMinTLSVersionFlag, configv1.TLSProfiles[configv1.TLSProfileIntermediateType].Ciphers, "VersionTLS12")
+		manifests.KubeRbacProxyMinTLSVersionFlag, ciphers, minTLSVersion)
 	assertCorrectTLSConfiguration(t, "thanos-querier", "deployment",
 		manifests.KubeRbacProxyTLSCipherSuitesFlag,
-		manifests.KubeRbacProxyMinTLSVersionFlag, configv1.TLSProfiles[configv1.TLSProfileIntermediateType].Ciphers, "VersionTLS12")
+		manifests.KubeRbacProxyMinTLSVersionFlag, ciphers, minTLSVersion)
 	assertCorrectTLSConfiguration(t, "alertmanager-main", "statefulset",
 		manifests.KubeRbacProxyTLSCipherSuitesFlag,
-		manifests.KubeRbacProxyMinTLSVersionFlag, configv1.TLSProfiles[configv1.TLSProfileIntermediateType].Ciphers, "VersionTLS12")
+		manifests.KubeRbacProxyMinTLSVersionFlag, ciphers, minTLSVersion)
 	assertCorrectTLSConfiguration(t, "prometheus-k8s", "statefulset",
 		manifests.KubeRbacProxyTLSCipherSuitesFlag,
-		manifests.KubeRbacProxyMinTLSVersionFlag, configv1.TLSProfiles[configv1.TLSProfileIntermediateType].Ciphers, "VersionTLS12")
+		manifests.KubeRbacProxyMinTLSVersionFlag, ciphers, minTLSVersion)
 	assertCorrectTLSConfiguration(t, "metrics-server", "deployment",
 		manifests.MetricsServerTLSCipherSuitesFlag,
-		manifests.MetricsServerTLSMinTLSVersionFlag, configv1.TLSProfiles[configv1.TLSProfileIntermediateType].Ciphers, "VersionTLS12")
+		manifests.MetricsServerTLSMinTLSVersionFlag, ciphers, minTLSVersion)
 	assertCorrectTLSConfiguration(t, "monitoring-plugin", "deployment",
 		manifests.MonitoringPluginTLSCipherSuitesFlag,
-		manifests.MonitoringPluginTLSMinTLSVersionFlag, configv1.TLSProfiles[configv1.TLSProfileIntermediateType].Ciphers, "VersionTLS12")
+		manifests.MonitoringPluginTLSMinTLSVersionFlag, ciphers, minTLSVersion)
 }
 
 func assertCorrectTLSConfiguration(t *testing.T, componentName, objectType, tlsCipherSuiteFlag, tlsMinTLSVersionFlag string, expectedCipherSuite []string, expectedTLSVersion string) {
 	ctx := context.Background()
 	var containers []v1.Container
 
-	if err := framework.Poll(5*time.Second, 5*time.Minute, func() (err error) {
+	if err := framework.Poll(5*time.Second, 30*time.Second, func() (err error) {
 		switch objectType {
 		case "deployment":
 			d, err := f.KubeClient.AppsV1().Deployments("openshift-monitoring").Get(ctx, componentName, metav1.GetOptions{})
@@ -103,14 +115,14 @@ func assertCorrectTLSConfiguration(t *testing.T, componentName, objectType, tlsC
 			containers = sts.Spec.Template.Spec.Containers
 		}
 
-		isCipherSuiteArgCorrect := correctCipherSuiteArg(tlsCipherSuiteFlag, expectedCipherSuite, containers)
-		if !isCipherSuiteArgCorrect {
-			return fmt.Errorf("invalid cipher suite set for %s in openshift-monitoring namespace", componentName)
+		err = correctCipherSuiteArg(tlsCipherSuiteFlag, expectedCipherSuite, containers)
+		if err != nil {
+			return fmt.Errorf("%s %s in openshift-monitoring namespace: %w", objectType, componentName, err)
 		}
 
-		validTLSVersion := correctMinTLSVersion(tlsMinTLSVersionFlag, expectedTLSVersion, containers)
-		if !validTLSVersion {
-			return fmt.Errorf("invalid tls version set for %s in openshift-monitoring namespace", componentName)
+		err = correctMinTLSVersion(tlsMinTLSVersionFlag, expectedTLSVersion, containers)
+		if err != nil {
+			return fmt.Errorf("%s %s in openshift-monitoring namespace: %w", objectType, componentName, err)
 		}
 		return nil
 	}); err != nil {
@@ -118,31 +130,42 @@ func assertCorrectTLSConfiguration(t *testing.T, componentName, objectType, tlsC
 	}
 }
 
-func correctCipherSuiteArg(tlsCipherSuitesArg string, ciphers []string, containers []v1.Container) bool {
+func correctCipherSuiteArg(tlsCipherSuitesArg string, ciphers []string, containers []v1.Container) error {
 	expectedCiphersArg := fmt.Sprintf(
 		"%s%s",
 		tlsCipherSuitesArg,
 		strings.Join(crypto.OpenSSLToIANACipherSuites(ciphers), ","),
 	)
 
+	var found []string
 	for _, c := range containers {
 		for _, arg := range c.Args {
+			if strings.HasPrefix(arg, tlsCipherSuitesArg) {
+				found = append(found, fmt.Sprintf("container %s: %q", c.Name, arg))
+			}
 			if arg == expectedCiphersArg {
-				return true
+				return nil
 			}
 		}
 	}
-	return false
+
+	return fmt.Errorf("expected cipher suites arg %s, got %v", expectedCiphersArg, found)
 }
 
-func correctMinTLSVersion(minTLSVersionArg, tlsVersion string, containers []v1.Container) bool {
+func correctMinTLSVersion(minTLSVersionArg, tlsVersion string, containers []v1.Container) error {
 	expectedVersionArg := fmt.Sprintf("%s%s", minTLSVersionArg, tlsVersion)
+
+	var found []string
 	for _, c := range containers {
 		for _, arg := range c.Args {
+			if strings.HasPrefix(arg, minTLSVersionArg) {
+				found = append(found, fmt.Sprintf("container %s: %q", c.Name, arg))
+			}
 			if arg == expectedVersionArg {
-				return true
+				return nil
 			}
 		}
 	}
-	return false
+
+	return fmt.Errorf("expected min TLS version arg %s, got %v", expectedVersionArg, found)
 }

@@ -33,7 +33,7 @@ func TestConfig_RemoteWriteEmptySourceLabels(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rule := configv1alpha1.RelabelConfig{
-				Name: "keep-rule", SourceLabels: tc.labels, Regex: ".*",
+				SourceLabels: tc.labels, Regex: ".*",
 				Action: configv1alpha1.RelabelActionConfig{Type: configv1alpha1.RelabelActionKeep},
 			}
 

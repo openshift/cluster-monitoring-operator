@@ -108,6 +108,7 @@ func prometheusRelabelConfig(t *testing.T) []*relabel.Config {
 
 // validateCurrentRelabelConfig ensures that Prometheus config is using the expected relabel-config
 func validateCurrentRelabelConfig(t *testing.T, expectedRelabelConfig []*relabel.Config) {
+	t.Helper()
 	err := framework.Poll(time.Second, 1*time.Minute, func() error {
 		actualConfigs := prometheusRelabelConfig(t)
 

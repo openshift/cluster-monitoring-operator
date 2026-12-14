@@ -343,11 +343,17 @@ func generateRelabelConfig(c *osmv1.RelabelConfig) (*yaml.Node, error) {
 	relabelConfig := &relabel.Config{
 		SourceLabels: sourceLabels,
 		Regex:        regex,
-		Separator:    c.Separator,
 		TargetLabel:  c.TargetLabel,
 		Modulus:      c.Modulus,
 		Replacement:  c.Replacement,
 		Action:       relabel.Action(strings.ToLower(c.Action)),
+	}
+	// The current contract of osmv1.RelabelConfig is that an empty separator
+	// defaults to ";" in the Prometheus configuration. While Prometheus
+	// supports empty separators, there's no way to represent them in
+	// RelabelConfig yet.
+	if c.Separator == "" {
+		relabelConfig.Separator = relabel.DefaultRelabelConfig.Separator
 	}
 
 	relabelConfigYaml := &yaml.Node{}
