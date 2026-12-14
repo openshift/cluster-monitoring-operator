@@ -48,7 +48,7 @@
           "subdir": "gen/grafonnet-latest"
         }
       },
-      "version": "8de2f3c83a38f68085c239df979f57d8dfdb7588",
+      "version": "9a6e66996469878e12275a44edc13418eb745320",
       "sum": "djejYCGNdtWsAd39+cHU1QNBIUKePhUyY4QNZt7XO4o="
     },
     {
@@ -58,7 +58,7 @@
           "subdir": "gen/grafonnet-v10.0.0"
         }
       },
-      "version": "8de2f3c83a38f68085c239df979f57d8dfdb7588",
+      "version": "9a6e66996469878e12275a44edc13418eb745320",
       "sum": "xdcrJPJlpkq4+5LpGwN4tPAuheNNLXZjE6tDcyvFjr0="
     },
     {
@@ -68,7 +68,7 @@
           "subdir": "gen/grafonnet-v13.0.0"
         }
       },
-      "version": "8de2f3c83a38f68085c239df979f57d8dfdb7588",
+      "version": "9a6e66996469878e12275a44edc13418eb745320",
       "sum": "hZfIVja9O6czp3Pg8fzqmN891FLz8nPvy2IJND5qlGw="
     },
     {
@@ -78,7 +78,7 @@
           "subdir": "grafana-builder"
         }
       },
-      "version": "4503fa7be57864190d514ac2873336ed6baee600",
+      "version": "28f0965f21ed459a5ac886274a713f7ce4fba237",
       "sum": "FqEJAICz9T90PMJLW8i4HXazyWQPNzi68A8UauXa7GQ="
     },
     {
@@ -88,7 +88,7 @@
           "subdir": "mixin-utils"
         }
       },
-      "version": "4503fa7be57864190d514ac2873336ed6baee600",
+      "version": "28f0965f21ed459a5ac886274a713f7ce4fba237",
       "sum": "pdZBifAdc1FjwhKRZIpSF/Hi2C9P9nsExGJxgxNHGRk="
     },
     {
@@ -159,7 +159,7 @@
           "subdir": "jsonnet"
         }
       },
-      "version": "de9762d4058aab05b91e413dc0f700ff9f02431e",
+      "version": "cb84d104a66e6c6c12ffa513b3aba555dd8b5200",
       "sum": "av+OVY/HFS87sJGoH3TJ7f0QkGZls/KmaAnMYw3Ou8Q=",
       "name": "openshift-state-metrics"
     },
@@ -170,8 +170,8 @@
           "subdir": "jsonnet/telemeter"
         }
       },
-      "version": "c1db3dc4233dc50dded21357182390188e0fc78e",
-      "sum": "0FFmJNjiArBYeu2uK9nHoAhyf1PLxHq1AR6eHf+6sfk=",
+      "version": "70d502c8e8cbdb08f8c1215b65e88fa3ede14b16",
+      "sum": "XNIR5QS5v4lxc1qy1nNZ/7/ODX5dRiJKam6hhUTJq7c=",
       "name": "telemeter-client"
     },
     {
@@ -181,8 +181,8 @@
           "subdir": "jsonnet"
         }
       },
-      "version": "31e337e063afa4a01f3a3a84f4468dece0fdf459",
-      "sum": "VOl6RTdQ4+TYfLWxulVADD3tBKEEZwD6QvqGPMV+HlE=",
+      "version": "6a1228f22963c763d5f59c902869260804afb6f3",
+      "sum": "ifkErE0+w5icCxKlH8CvmAcqAUTqlVaUbOlHB0t6wVk=",
       "name": "community-mixins"
     },
     {
@@ -192,8 +192,8 @@
           "subdir": "jsonnet"
         }
       },
-      "version": "a88cb088cdf96ef83be73c16252204058628e48e",
-      "sum": "vCibXqT99tZld9IcWwEizlNry6VDTYJ4QGFvUAIFdVo=",
+      "version": "280b8a3ac04b7a853f60150a7667937207945bc2",
+      "sum": "AgdZqlnLA0lrZlTNKklYp3Lvbs1da0Vv9tD58JabRfU=",
       "name": "perses-operator"
     },
     {
@@ -203,8 +203,8 @@
           "subdir": "jsonnet/kube-prometheus"
         }
       },
-      "version": "f71fb6c77d108ad2b4cbf4d9771b56cbe92611fb",
-      "sum": "6qUzLvCg6ybFBtPPZeYfTtG34kkD6KhlU2tr6zsYRN8="
+      "version": "40d2b5f2c6a308411dd014636640018e1a45288a",
+      "sum": "fQCIMRyfrPKvjnG/ADM5wmLyNcux9hnUlpJhaie6S94="
     },
     {
       "source": {
@@ -224,8 +224,8 @@
           "subdir": "jsonnet/prometheus-operator"
         }
       },
-      "version": "0db90444c4e6fa5672be5bf7d2b15ca9dd1c5ace",
-      "sum": "sZj4WDmYcD/jRgPfRbwAc9QhvtZUQwRLSE1tHi04fkg="
+      "version": "a77fdf1862a4b99af15373607435d93af40d1646",
+      "sum": "5pyD2R12kTDN2X3WtEzXObd1b8YdRYR+50pOmbOP0SA="
     },
     {
       "source": {
@@ -287,7 +287,7 @@
           "subdir": "mixin"
         }
       },
-      "version": "42d9a8879a4b4e4da10bdb4398b0626238bf3915",
+      "version": "a260a9bb741ef9c01e25be085fc6813cce99f3a4",
       "sum": "ieCD4eMgGbOlrI8GmckGPHBGQDcLasE1rULYq56W/bs="
     }
   ],
