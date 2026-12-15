@@ -16,9 +16,11 @@ package client
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"reflect"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -35,13 +37,18 @@ import (
 	authzv1 "k8s.io/api/authorization/v1"
 	v1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/intstr"
+	"k8s.io/apimachinery/pkg/util/validation/field"
 	"k8s.io/apimachinery/pkg/util/wait"
+	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
+	rbacv1client "k8s.io/client-go/kubernetes/typed/rbac/v1"
 	k8stesting "k8s.io/client-go/testing"
 	clocktesting "k8s.io/utils/clock/testing"
 	"k8s.io/utils/ptr"
@@ -2454,4 +2461,320 @@ func TestResourceCacheConcurrentAccess(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+}
+
+type gatedRBACKubeClient struct {
+	kubernetes.Interface
+	clusterRoles        rbacv1client.ClusterRoleInterface
+	clusterRoleBindings rbacv1client.ClusterRoleBindingInterface
+}
+
+func (g *gatedRBACKubeClient) RbacV1() rbacv1client.RbacV1Interface {
+	return &gatedRBACV1Client{
+		RbacV1Interface:     g.Interface.RbacV1(),
+		clusterRoles:        g.clusterRoles,
+		clusterRoleBindings: g.clusterRoleBindings,
+	}
+}
+
+type gatedRBACV1Client struct {
+	rbacv1client.RbacV1Interface
+	clusterRoles        rbacv1client.ClusterRoleInterface
+	clusterRoleBindings rbacv1client.ClusterRoleBindingInterface
+}
+
+func (g *gatedRBACV1Client) ClusterRoles() rbacv1client.ClusterRoleInterface {
+	if g.clusterRoles != nil {
+		return g.clusterRoles
+	}
+	return g.RbacV1Interface.ClusterRoles()
+}
+
+func (g *gatedRBACV1Client) ClusterRoleBindings() rbacv1client.ClusterRoleBindingInterface {
+	if g.clusterRoleBindings != nil {
+		return g.clusterRoleBindings
+	}
+	return g.RbacV1Interface.ClusterRoleBindings()
+}
+
+type racingClusterRoleClient struct {
+	rbacv1client.ClusterRoleInterface
+	mu              sync.Mutex
+	getCount        int
+	createCount     int
+	bothGetsDone    chan struct{}
+	firstCreateDone chan struct{}
+}
+
+func (r *racingClusterRoleClient) Get(ctx context.Context, name string, opts metav1.GetOptions) (*rbacv1.ClusterRole, error) {
+	obj, err := r.ClusterRoleInterface.Get(ctx, name, opts)
+	r.mu.Lock()
+	r.getCount++
+	count := r.getCount
+	if count == 2 {
+		close(r.bothGetsDone)
+	}
+	r.mu.Unlock()
+
+	if count <= 2 {
+		select {
+		case <-r.bothGetsDone:
+		case <-ctx.Done():
+		}
+	}
+	if count == 2 {
+		select {
+		case <-r.firstCreateDone:
+		case <-ctx.Done():
+		}
+	}
+	return obj, err
+}
+
+func (r *racingClusterRoleClient) Create(ctx context.Context, cr *rbacv1.ClusterRole, opts metav1.CreateOptions) (*rbacv1.ClusterRole, error) {
+	created, err := r.ClusterRoleInterface.Create(ctx, cr, opts)
+	r.mu.Lock()
+	r.createCount++
+	if r.createCount == 1 {
+		close(r.firstCreateDone)
+	}
+	r.mu.Unlock()
+	return created, err
+}
+
+type racingClusterRoleBindingClient struct {
+	rbacv1client.ClusterRoleBindingInterface
+	mu              sync.Mutex
+	getCount        int
+	createCount     int
+	bothGetsDone    chan struct{}
+	firstCreateDone chan struct{}
+}
+
+func (r *racingClusterRoleBindingClient) Get(ctx context.Context, name string, opts metav1.GetOptions) (*rbacv1.ClusterRoleBinding, error) {
+	obj, err := r.ClusterRoleBindingInterface.Get(ctx, name, opts)
+	r.mu.Lock()
+	r.getCount++
+	count := r.getCount
+	if count == 2 {
+		close(r.bothGetsDone)
+	}
+	r.mu.Unlock()
+
+	if count <= 2 {
+		select {
+		case <-r.bothGetsDone:
+		case <-ctx.Done():
+		}
+	}
+	if count == 2 {
+		select {
+		case <-r.firstCreateDone:
+		case <-ctx.Done():
+		}
+	}
+	return obj, err
+}
+
+func (r *racingClusterRoleBindingClient) Create(ctx context.Context, crb *rbacv1.ClusterRoleBinding, opts metav1.CreateOptions) (*rbacv1.ClusterRoleBinding, error) {
+	created, err := r.ClusterRoleBindingInterface.Create(ctx, crb, opts)
+	r.mu.Lock()
+	r.createCount++
+	if r.createCount == 1 {
+		close(r.firstCreateDone)
+	}
+	r.mu.Unlock()
+	return created, err
+}
+
+func TestCreateOrUpdateClusterRoleAndBindingAlreadyExists(t *testing.T) {
+	ctx := context.Background()
+	cr := &rbacv1.ClusterRole{
+		ObjectMeta: metav1.ObjectMeta{Name: "prometheus-k8s"},
+		Rules: []rbacv1.PolicyRule{{
+			APIGroups: []string{""},
+			Resources: []string{"nodes/metrics"},
+			Verbs:     []string{"get"},
+		}},
+	}
+	crb := &rbacv1.ClusterRoleBinding{
+		ObjectMeta: metav1.ObjectMeta{Name: "prometheus-k8s"},
+		RoleRef: rbacv1.RoleRef{
+			APIGroup: rbacv1.GroupName,
+			Kind:     "ClusterRole",
+			Name:     "prometheus-k8s",
+		},
+		Subjects: []rbacv1.Subject{{
+			Kind:      rbacv1.ServiceAccountKind,
+			Name:      "prometheus-k8s",
+			Namespace: ns,
+		}},
+	}
+
+	t.Run("concurrent ClusterRole AlreadyExists retries and succeeds", func(t *testing.T) {
+		base := fake.NewSimpleClientset()
+		racing := &racingClusterRoleClient{
+			ClusterRoleInterface: base.RbacV1().ClusterRoles(),
+			bothGetsDone:         make(chan struct{}),
+			firstCreateDone:      make(chan struct{}),
+		}
+		c := Client{
+			kclient:       &gatedRBACKubeClient{Interface: base, clusterRoles: racing},
+			eventRecorder: events.NewInMemoryRecorder("test", clocktesting.NewFakePassiveClock(time.Now())),
+		}
+
+		errs := make([]error, 2)
+		var wg sync.WaitGroup
+		for i := range 2 {
+			wg.Add(1)
+			go func(idx int) {
+				defer wg.Done()
+				errs[idx] = c.CreateOrUpdateClusterRole(ctx, cr.DeepCopy())
+			}(i)
+		}
+		wg.Wait()
+
+		require.NoError(t, errs[0])
+		require.NoError(t, errs[1])
+		require.Equal(t, 2, racing.createCount)
+		require.Equal(t, 3, racing.getCount, "expected second caller to re-read after AlreadyExists")
+	})
+
+	t.Run("concurrent ClusterRoleBinding AlreadyExists retries and succeeds", func(t *testing.T) {
+		base := fake.NewSimpleClientset()
+		racing := &racingClusterRoleBindingClient{
+			ClusterRoleBindingInterface: base.RbacV1().ClusterRoleBindings(),
+			bothGetsDone:                make(chan struct{}),
+			firstCreateDone:             make(chan struct{}),
+		}
+		c := Client{
+			kclient:       &gatedRBACKubeClient{Interface: base, clusterRoleBindings: racing},
+			eventRecorder: events.NewInMemoryRecorder("test", clocktesting.NewFakePassiveClock(time.Now())),
+		}
+
+		errs := make([]error, 2)
+		var wg sync.WaitGroup
+		for i := range 2 {
+			wg.Add(1)
+			go func(idx int) {
+				defer wg.Done()
+				errs[idx] = c.CreateOrUpdateClusterRoleBinding(ctx, crb.DeepCopy())
+			}(i)
+		}
+		wg.Wait()
+
+		require.NoError(t, errs[0])
+		require.NoError(t, errs[1])
+		require.Equal(t, 2, racing.createCount)
+		require.Equal(t, 3, racing.getCount, "expected second caller to re-read after AlreadyExists")
+	})
+
+	t.Run("existing binding with drifted subjects is updated", func(t *testing.T) {
+		drifted := crb.DeepCopy()
+		drifted.Subjects = nil
+		base := fake.NewSimpleClientset(drifted)
+		c := Client{
+			kclient:       base,
+			eventRecorder: events.NewInMemoryRecorder("test", clocktesting.NewFakePassiveClock(time.Now())),
+		}
+
+		require.NoError(t, c.CreateOrUpdateClusterRoleBinding(ctx, crb.DeepCopy()))
+		got, err := base.RbacV1().ClusterRoleBindings().Get(ctx, crb.Name, metav1.GetOptions{})
+		require.NoError(t, err)
+		require.Equal(t, crb.Subjects, got.Subjects)
+	})
+
+	t.Run("permission denial is not swallowed", func(t *testing.T) {
+		base := fake.NewSimpleClientset()
+		base.PrependReactor("create", "clusterrolebindings", func(action k8stesting.Action) (bool, runtime.Object, error) {
+			return true, nil, apierrors.NewForbidden(
+				schema.GroupResource{Group: rbacv1.GroupName, Resource: "clusterrolebindings"},
+				crb.Name,
+				errors.New("permission denied"),
+			)
+		})
+		c := Client{
+			kclient:       base,
+			eventRecorder: events.NewInMemoryRecorder("test", clocktesting.NewFakePassiveClock(time.Now())),
+		}
+
+		err := c.CreateOrUpdateClusterRoleBinding(ctx, crb.DeepCopy())
+		require.Error(t, err)
+		require.True(t, apierrors.IsForbidden(err))
+	})
+
+	t.Run("conflicting RoleRef after AlreadyExists surfaces Invalid error", func(t *testing.T) {
+		conflicting := crb.DeepCopy()
+		conflicting.RoleRef.Name = "different-role"
+		base := fake.NewSimpleClientset()
+
+		var gets atomic.Int32
+		base.PrependReactor("get", "clusterrolebindings", func(action k8stesting.Action) (bool, runtime.Object, error) {
+			if gets.Add(1) == 1 {
+				return true, nil, apierrors.NewNotFound(
+					schema.GroupResource{Group: rbacv1.GroupName, Resource: "clusterrolebindings"},
+					crb.Name,
+				)
+			}
+			return true, conflicting.DeepCopy(), nil
+		})
+		base.PrependReactor("create", "clusterrolebindings", func(action k8stesting.Action) (bool, runtime.Object, error) {
+			return true, nil, apierrors.NewAlreadyExists(
+				schema.GroupResource{Group: rbacv1.GroupName, Resource: "clusterrolebindings"},
+				crb.Name,
+			)
+		})
+		base.PrependReactor("update", "clusterrolebindings", func(action k8stesting.Action) (bool, runtime.Object, error) {
+			return true, nil, apierrors.NewInvalid(
+				schema.GroupKind{Group: rbacv1.GroupName, Kind: "ClusterRoleBinding"},
+				crb.Name,
+				field.ErrorList{field.Invalid(field.NewPath("roleRef"), crb.RoleRef, "cannot change roleRef")},
+			)
+		})
+
+		c := Client{
+			kclient:       base,
+			eventRecorder: events.NewInMemoryRecorder("test", clocktesting.NewFakePassiveClock(time.Now())),
+		}
+
+		err := c.CreateOrUpdateClusterRoleBinding(ctx, crb.DeepCopy())
+		require.Error(t, err)
+		require.True(t, apierrors.IsInvalid(err), "expected Invalid error, got: %v", err)
+	})
+
+	t.Run("persistent AlreadyExists does not loop forever", func(t *testing.T) {
+		base := fake.NewSimpleClientset()
+		var creates atomic.Int32
+		base.PrependReactor("create", "clusterroles", func(action k8stesting.Action) (bool, runtime.Object, error) {
+			creates.Add(1)
+			return true, nil, apierrors.NewAlreadyExists(
+				schema.GroupResource{Group: rbacv1.GroupName, Resource: "clusterroles"},
+				cr.Name,
+			)
+		})
+		c := Client{
+			kclient:       base,
+			eventRecorder: events.NewInMemoryRecorder("test", clocktesting.NewFakePassiveClock(time.Now())),
+		}
+
+		err := c.CreateOrUpdateClusterRole(ctx, cr.DeepCopy())
+		require.Error(t, err)
+		require.True(t, apierrors.IsAlreadyExists(err))
+		require.Equal(t, int32(2), creates.Load())
+	})
+}
+
+func TestGetPrometheus(t *testing.T) {
+	ctx := context.Background()
+	prom := &monv1.Prometheus{
+		ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "k8s"},
+	}
+
+	c := Client{mclient: monfake.NewSimpleClientset(prom)}
+	got, err := c.GetPrometheus(ctx, ns, "k8s")
+	require.NoError(t, err)
+	require.Equal(t, prom.Name, got.Name)
+
+	_, err = c.GetPrometheus(ctx, ns, "missing")
+	require.True(t, apierrors.IsNotFound(err))
 }

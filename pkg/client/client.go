@@ -619,6 +619,10 @@ func (c *Client) GetSecret(ctx context.Context, namespace, name string) (*v1.Sec
 	return c.kclient.CoreV1().Secrets(namespace).Get(ctx, name, metav1.GetOptions{})
 }
 
+func (c *Client) GetPrometheus(ctx context.Context, namespace, name string) (*monv1.Prometheus, error) {
+	return c.mclient.MonitoringV1().Prometheuses(namespace).Get(ctx, name, metav1.GetOptions{})
+}
+
 func (c *Client) GetPrometheusRule(ctx context.Context, namespace, name string) (*monv1.PrometheusRule, error) {
 	return c.mclient.MonitoringV1().PrometheusRules(namespace).Get(ctx, name, metav1.GetOptions{})
 }
@@ -1661,11 +1665,17 @@ func (c *Client) CreateOrUpdateRole(ctx context.Context, r *rbacv1.Role) error {
 
 func (c *Client) CreateOrUpdateClusterRole(ctx context.Context, cr *rbacv1.ClusterRole) error {
 	_, _, err := resourceapply.ApplyClusterRole(ctx, c.kclient.RbacV1(), c.eventRecorder, cr)
+	if apierrors.IsAlreadyExists(err) {
+		_, _, err = resourceapply.ApplyClusterRole(ctx, c.kclient.RbacV1(), c.eventRecorder, cr)
+	}
 	return err
 }
 
 func (c *Client) CreateOrUpdateClusterRoleBinding(ctx context.Context, crb *rbacv1.ClusterRoleBinding) error {
 	_, _, err := resourceapply.ApplyClusterRoleBinding(ctx, c.kclient.RbacV1(), c.eventRecorder, crb)
+	if apierrors.IsAlreadyExists(err) {
+		_, _, err = resourceapply.ApplyClusterRoleBinding(ctx, c.kclient.RbacV1(), c.eventRecorder, crb)
+	}
 	return err
 }
 

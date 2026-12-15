@@ -18,6 +18,7 @@ import (
 	"context"
 	"fmt"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	apiutilerrors "k8s.io/apimachinery/pkg/util/errors"
 	"k8s.io/klog/v2"
 
@@ -26,32 +27,44 @@ import (
 )
 
 type PrometheusTask struct {
-	client  *client.Client
-	factory *manifests.Factory
-	config  *manifests.Config
+	client     *client.Client
+	factory    *manifests.Factory
+	config     *manifests.Config
+	validation Task
 }
 
 func NewPrometheusTask(client *client.Client, factory *manifests.Factory, config *manifests.Config) *PrometheusTask {
 	return &PrometheusTask{
-		client:  client,
-		factory: factory,
-		config:  config,
+		client:     client,
+		factory:    factory,
+		config:     config,
+		validation: NewPrometheusValidationTask(client, factory),
 	}
 }
 
 func (t *PrometheusTask) Run(ctx context.Context) error {
 	errs := []error{}
 
-	err := t.create(ctx)
-	if err != nil {
-		klog.V(4).ErrorS(err, "updation of prometheus failed")
-		errs = append(errs, err)
+	createErr := t.create(ctx)
+	if createErr != nil {
+		klog.V(4).ErrorS(createErr, "updation of prometheus failed")
+		errs = append(errs, createErr)
+
+		// If creation failed and the Prometheus resource does not exist yet
+		// (e.g. first install), return the creation error promptly instead of
+		// polling validation on an absent resource for the full poll timeout.
+		prom, err := t.factory.NewPrometheusK8s()
+		if err == nil {
+			if _, getErr := t.client.GetPrometheus(ctx, prom.Namespace, prom.Name); apierrors.IsNotFound(getErr) {
+				klog.V(4).Infof("skipping prometheus validation because %s/%s does not exist after creation failure", prom.Namespace, prom.Name)
+				return createErr
+			}
+		}
 	}
 
 	// NOTE: the validation task is run even if creation fails so that
 	// existing deployment is validated.
-	validation := NewPrometheusValidationTask(t.client, t.factory)
-	errs = append(errs, validation.Run(ctx))
+	errs = append(errs, t.validation.Run(ctx))
 
 	return apiutilerrors.NewAggregate(errs)
 }
@@ -156,26 +169,6 @@ func (t *PrometheusTask) create(ctx context.Context) error {
 	err = t.client.CreateOrUpdateServiceAccount(ctx, sa)
 	if err != nil {
 		return fmt.Errorf("reconciling Prometheus ServiceAccount failed: %w", err)
-	}
-
-	cr, err := t.factory.PrometheusK8sClusterRole()
-	if err != nil {
-		return fmt.Errorf("initializing Prometheus ClusterRole failed: %w", err)
-	}
-
-	err = t.client.CreateOrUpdateClusterRole(ctx, cr)
-	if err != nil {
-		return fmt.Errorf("reconciling Prometheus ClusterRole failed: %w", err)
-	}
-
-	crb, err := t.factory.PrometheusK8sClusterRoleBinding()
-	if err != nil {
-		return fmt.Errorf("initializing Prometheus ClusterRoleBinding failed: %w", err)
-	}
-
-	err = t.client.CreateOrUpdateClusterRoleBinding(ctx, crb)
-	if err != nil {
-		return fmt.Errorf("reconciling Prometheus ClusterRoleBinding failed: %w", err)
 	}
 
 	amrb, err := t.factory.PrometheusK8sAlertmanagerRoleBinding()

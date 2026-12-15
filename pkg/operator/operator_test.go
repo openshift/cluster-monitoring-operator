@@ -637,3 +637,43 @@ func TestLoadTelemeterToken(t *testing.T) {
 		})
 	}
 }
+
+func TestOperatorTaskGroupsPrometheusRBACPrerequisite(t *testing.T) {
+	cfg, err := manifests.NewConfigFromString("{}")
+	require.NoError(t, err)
+
+	factory := manifests.NewFactory(
+		"openshift-monitoring",
+		"openshift-user-workload-monitoring",
+		cfg,
+		NewDefaultInfrastructureConfig(),
+		NewProxyConfig(&configv1.Proxy{}),
+		manifests.NewAssets("../../assets"),
+		&manifests.APIServerConfig{},
+		&configv1.Console{},
+	)
+
+	o := &Operator{
+		namespace: "openshift-monitoring",
+		client:    client.New("v0.0.0", "openshift-monitoring", "openshift-user-workload-monitoring"),
+	}
+
+	groups := o.taskGroups(factory, cfg)
+	require.Len(t, groups, 3)
+
+	groupNames := func(specs []*tasks.TaskSpec) []string {
+		names := make([]string, 0, len(specs))
+		for _, s := range specs {
+			names = append(names, s.Name)
+		}
+		return names
+	}
+
+	group1 := groupNames(groups[0])
+	group2 := groupNames(groups[1])
+
+	require.Contains(t, group1, "UpdatingPrometheusRBAC")
+	require.NotContains(t, group2, "UpdatingPrometheusRBAC")
+	require.Contains(t, group2, "UpdatingPrometheus")
+	require.Contains(t, group2, "UpdatingMetricsServer")
+}
