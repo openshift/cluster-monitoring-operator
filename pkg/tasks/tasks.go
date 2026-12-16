@@ -41,6 +41,11 @@ func NewTaskRunner(client *client.Client, taskGroups ...*TaskGroup) *TaskRunner 
 	}
 }
 
+// TaskGroups returns the ordered task groups configured in the runner.
+func (tl *TaskRunner) TaskGroups() []*TaskGroup {
+	return tl.taskGroups
+}
+
 // RunAll executes all registered task groups sequentially. For each group the
 // taskGroup.RunConcurrently function is called.
 
@@ -101,6 +106,11 @@ func NewTaskGroup(tasks []*TaskSpec) *TaskGroup {
 
 type TaskGroup struct {
 	tasks []*TaskSpec
+}
+
+// Tasks returns the tasks scheduled concurrently within this group.
+func (tg *TaskGroup) Tasks() []*TaskSpec {
+	return tg.tasks
 }
 
 func NewTaskSpec(name string, task Task) *TaskSpec {

@@ -16,6 +16,7 @@ package client
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"reflect"
 	"sync"
@@ -39,6 +40,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	apiutilerrors "k8s.io/apimachinery/pkg/util/errors"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/client-go/kubernetes/fake"
@@ -2049,12 +2051,99 @@ func TestValidatePrometheusAbsent(t *testing.T) {
 
 	prom := types.NamespacedName{Namespace: ns, Name: "k8s"}
 	stop, errs := c.validatePrometheusResource(ctx, prom)
-	if stop {
-		t.Errorf("Expected prometheus missing to return stop = false but got %v", stop)
+	if !stop {
+		t.Errorf("Expected prometheus missing to return stop = true but got %v", stop)
 	}
 
 	if len(errs) != 2 {
-		t.Errorf("Expected prometheus missing to return 2 errors but not %d", len(errs))
+		t.Errorf("Expected prometheus missing to return 2 errors but got %d", len(errs))
+	}
+}
+
+func TestValidatePrometheusTransientGetError(t *testing.T) {
+	ctx := context.Background()
+
+	monClient := monfake.NewSimpleClientset()
+	monClient.PrependReactor("get", "prometheuses", func(_ k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, errors.New("temporary apiserver error")
+	})
+
+	c := Client{
+		mclient: monClient,
+	}
+
+	prom := types.NamespacedName{Namespace: ns, Name: "k8s"}
+	stop, errs := c.validatePrometheusResource(ctx, prom)
+	require.False(t, stop, "transient non-NotFound errors should continue polling")
+	require.Len(t, errs, 2)
+}
+
+func TestValidatePrometheusFailFast(t *testing.T) {
+	prom := types.NamespacedName{Namespace: ns, Name: "k8s"}
+
+	for _, tc := range []struct {
+		name               string
+		setupMonClient     func() *monfake.Clientset
+		expectFastFail     bool
+		expectErrSubstring string
+	}{
+		{
+			name: "stops polling when Prometheus resource does not exist",
+			setupMonClient: func() *monfake.Clientset {
+				return monfake.NewSimpleClientset()
+			},
+			expectFastFail:     true,
+			expectErrSubstring: "not found",
+		},
+		{
+			name: "continues polling when Prometheus resource exists without conditions",
+			setupMonClient: func() *monfake.Clientset {
+				return monfake.NewSimpleClientset(&monv1.Prometheus{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      prom.Name,
+						Namespace: prom.Namespace,
+					},
+				})
+			},
+			expectFastFail:     false,
+			expectErrSubstring: "failed to find condition",
+		},
+		{
+			name: "continues polling on transient non-NotFound error",
+			setupMonClient: func() *monfake.Clientset {
+				mc := monfake.NewSimpleClientset()
+				mc.PrependReactor("get", "prometheuses", func(_ k8stesting.Action) (bool, runtime.Object, error) {
+					return true, nil, errors.New("temporary apiserver error")
+				})
+				return mc
+			},
+			expectFastFail:     false,
+			expectErrSubstring: "temporary apiserver error",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := &Client{
+				mclient: tc.setupMonClient(),
+			}
+
+			ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+			defer cancel()
+
+			err := c.validatePrometheus(ctx, prom, 10*time.Millisecond)
+
+			if tc.expectFastFail {
+				require.NoError(t, ctx.Err(), "expected validatePrometheus to stop polling on NotFound without waiting for timeout")
+			} else {
+				require.ErrorIs(t, ctx.Err(), context.DeadlineExceeded, "expected validatePrometheus to keep polling until timeout")
+			}
+
+			require.Error(t, err)
+			require.Contains(t, err.Error(), tc.expectErrSubstring)
+
+			var agg apiutilerrors.Aggregate
+			require.ErrorAs(t, err, &agg)
+			require.Len(t, agg.Errors(), 2)
+		})
 	}
 }
 

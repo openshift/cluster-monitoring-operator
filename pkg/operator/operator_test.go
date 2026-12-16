@@ -637,3 +637,54 @@ func TestLoadTelemeterToken(t *testing.T) {
 		})
 	}
 }
+
+func TestOperatorTaskGroupOrdering(t *testing.T) {
+	o := &Operator{
+		namespace:             "openshift-monitoring",
+		namespaceUserWorkload: "openshift-user-workload-monitoring",
+	}
+
+	c, err := manifests.NewConfigFromString("")
+	require.NoError(t, err)
+
+	tl := o.newTaskRunner(nil, c)
+
+	taskGroupIndex := make(map[string]int)
+	for i, group := range tl.TaskGroups() {
+		for _, ts := range group.Tasks() {
+			taskGroupIndex[ts.Name] = i
+		}
+	}
+
+	requireBefore := func(before, after string) {
+		t.Helper()
+		beforeIdx, ok := taskGroupIndex[before]
+		require.True(t, ok, "task %q not found in task runner", before)
+		afterIdx, ok := taskGroupIndex[after]
+		require.True(t, ok, "task %q not found in task runner", after)
+		require.Less(t, beforeIdx, afterIdx, "expected task %q (group %d) to run in an earlier group than %q (group %d)", before, beforeIdx, after, afterIdx)
+	}
+
+	// ClusterMonitoringOperatorDeps runs in the first group so shared RBAC
+	// Roles/ClusterRoles (monitoring-alertmanager-edit, cluster-monitoring-view)
+	// and the grpc-tls Secret exist before downstream workload tasks run.
+	for _, dependentTask := range []string{
+		"UpdatingPrometheus",
+		"UpdatingTelemeterClient",
+		"UpdatingThanosQuerier",
+		"UpdatingUserWorkloadPrometheusOperator",
+		"UpdatingUserWorkloadPrometheus",
+		"UpdatingUserWorkloadThanosRuler",
+	} {
+		requireBefore("UpdatingClusterMonitoringOperatorDeps", dependentTask)
+	}
+
+	// ConfigurationSharing and default-deny NetworkPolicies must run last.
+	for _, finalTask := range []string{
+		"UpdatingConfigurationSharing",
+		"UpdatingDefaultDenyNetworkPolicy",
+		"UpdatingUserWorkloadDefaultDenyUserWorkloadNetworkPolicy",
+	} {
+		requireBefore("UpdatingPrometheus", finalTask)
+	}
+}

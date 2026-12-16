@@ -33,14 +33,13 @@ validations and thus possible configuration values are defined in `pkg/manifests
 
 ### Reconciliation Task Ordering
 
-The operator's `sync()` in `pkg/operator/operator.go` runs reconciliation tasks in three ordered groups:
+The operator's `sync()` (via `newTaskRunner()` in `pkg/operator/operator.go`) runs reconciliation tasks in three ordered groups:
 
-1. **PrometheusOperator + MetricsScrapingClientCA** -- must run first because PO manages CRDs that all other components depend on
+1. **PrometheusOperator + MetricsScrapingClientCA + ClusterMonitoringOperatorDeps** -- must run first because PO manages monitoring workloads, MetricsScrapingClientCA is referenced by Prometheus, and ClusterMonitoringOperatorDeps creates shared RBAC Roles/ClusterRoles (e.g., `monitoring-alertmanager-edit`, `cluster-monitoring-view`) and the `grpc-tls` Secret that downstream tasks reference
 2. **All other components** (Prometheus, Alertmanager, node-exporter, UWM, etc.) -- run in parallel
 3. **ConfigurationSharing + DefaultDenyNetworkPolicy** -- must run last because they depend on resources created by group 2
 
-This ordering is intentional but the reasoning is not captured in code comments. Adding or reordering tasks
-requires understanding these dependencies.
+This ordering is intentional. Adding or reordering tasks requires understanding these dependencies.
 
 ### Feature Gates
 
