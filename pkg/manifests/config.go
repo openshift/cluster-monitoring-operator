@@ -88,6 +88,11 @@ type Config struct {
 	Images      *Images `json:"-"`
 	RemoteWrite bool    `json:"-"`
 
+	// AlertManagementEnabled reports whether the AlertManagement feature
+	// gate is enabled on the cluster. It controls the monitoring-plugin's
+	// alert metrics collector, alerts management API, and their RBAC.
+	AlertManagementEnabled bool `json:"-"`
+
 	ClusterMonitoringConfiguration *ClusterMonitoringConfiguration `json:"-"`
 	UserWorkloadConfiguration      *UserWorkloadConfiguration      `json:"-"`
 }
@@ -655,6 +660,10 @@ func (c *Config) SetRemoteWrite(rw bool) {
 	if c.RemoteWrite && c.ClusterMonitoringConfiguration.TelemeterClientConfig.TelemeterServerURL == "https://infogw.api.openshift.com/" {
 		c.ClusterMonitoringConfiguration.TelemeterClientConfig.TelemeterServerURL = "https://infogw.api.openshift.com/metrics/v1/receive"
 	}
+}
+
+func (c *Config) SetAlertManagementEnabled(enabled bool) {
+	c.AlertManagementEnabled = enabled
 }
 
 func (c *Config) LoadClusterID(load func() (*configv1.ClusterVersion, error)) error {
