@@ -261,6 +261,14 @@ data:
     # cluster:vmi_request_cpu_cores:sum is the total number of CPU cores requested by pods of VMIs.
     - '{__name__="cluster:vmi_request_cpu_cores:sum"}'
     #
+    # owners: (https://github.com/kubevirt)
+    #
+    # cluster:kubevirt_hco_feature_gate_enabled:max indicates whether an alpha or beta
+    # HyperConverged feature gate is configured as enabled (1) or disabled (0),
+    # aggregated by feature_gate and phase to remove scrape and replica labels.
+    # Legacy feature gates superseded by dedicated configuration fields are excluded.
+    - '{__name__="cluster:kubevirt_hco_feature_gate_enabled:max"}'
+    #
     # owners: (@openshift/openshift-team-monitoring, @smarterclayton)
     #
     # node_role_os_version_machine:cpu_capacity_cores:sum is the total number
