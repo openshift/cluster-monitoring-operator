@@ -255,10 +255,11 @@ data:
     #
     # owners: (https://github.com/kubevirt)
     #
-    # kubevirt_hco_feature_gate_enabled indicates whether an alpha or beta
-    # HyperConverged feature gate is configured as enabled (1) or disabled (0).
+    # cluster:kubevirt_hco_feature_gate_enabled:max indicates whether an alpha or beta
+    # HyperConverged feature gate is configured as enabled (1) or disabled (0),
+    # aggregated by feature_gate and phase to remove scrape and replica labels.
     # Legacy feature gates superseded by dedicated configuration fields are excluded.
-    - '{__name__="kubevirt_hco_feature_gate_enabled"}'
+    - '{__name__="cluster:kubevirt_hco_feature_gate_enabled:max"}'
     #
     # owners: (@openshift/openshift-team-monitoring, @smarterclayton)
     #
