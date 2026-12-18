@@ -206,6 +206,11 @@ spec:
     alert:
       resendDelay: 60s
   scrapeClasses:
+  - authorization:
+      credentialsFile: /var/run/secrets/kubernetes.io/serviceaccount/token
+    name: bearer-token-authentication
+    tlsConfig:
+      caFile: /etc/prometheus/configmaps/serving-certs-ca-bundle/service-ca.crt
   - name: tls-client-certificate-auth
     tlsConfig:
       caFile: /etc/prometheus/configmaps/serving-certs-ca-bundle/service-ca.crt

@@ -580,6 +580,20 @@ function(params)
           },
         ],
         scrapeClasses: [
+          // bearer-token-authenetication uses the Prometheus service account
+          // token to authenticate to the scrape target. It also configures the
+          // service-ca Certificate Authority.
+          {
+            name: 'bearer-token-authentication',
+            authorization: {
+              credentialsFile: '/var/run/secrets/kubernetes.io/serviceaccount/token',
+            },
+            tlsConfig: {
+              caFile: '/etc/prometheus/configmaps/serving-certs-ca-bundle/service-ca.crt',
+            },
+          },
+          // tls-client-certificate-auth uses client TLS authentication to authenticate to the scrape target.
+          // It also configures the service-ca Certificate Authority and enforces TLS server verification.
           {
             name: 'tls-client-certificate-auth',
             tlsConfig: {
