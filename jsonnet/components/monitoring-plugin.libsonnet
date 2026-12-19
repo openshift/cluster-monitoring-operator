@@ -234,7 +234,7 @@ function(params)
                   '--key=' + tlsKeyPath,
                   '--client-ca-file=/etc/tls/client/client-ca.crt',
                   '--tls-cipher-suites=' + cfg.tlsCipherSuites,
-                  '--features=alerting,legacy-dashboards,targets,metrics',
+                  '--features=alerting,legacy-dashboards,targets,metrics,overview',
                 ],
                 command: [
                   '/opt/app-root/plugin-backend',
