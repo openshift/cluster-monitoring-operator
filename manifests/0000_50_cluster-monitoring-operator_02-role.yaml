@@ -360,6 +360,7 @@ rules:
   - certificates.k8s.io
   resources:
   - certificatesigningrequests
+  - clustertrustbundles
   verbs:
   - list
   - watch
@@ -373,8 +374,10 @@ rules:
 - apiGroups:
   - storage.k8s.io
   resources:
+  - csinodes
   - storageclasses
   - volumeattachments
+  - volumeattributesclasses
   verbs:
   - list
   - watch
@@ -403,6 +406,17 @@ rules:
   - coordination.k8s.io
   resources:
   - leases
+  verbs:
+  - list
+  - watch
+- apiGroups:
+  - resource.k8s.io
+  resources:
+  - deviceclasses
+  - devicetaintrules
+  - resourceclaims
+  - resourceclaimtemplates
+  - resourceslices
   verbs:
   - list
   - watch
