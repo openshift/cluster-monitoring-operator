@@ -99,7 +99,7 @@ func (f Framework) MakePrometheusWithWebTLSRemoteReceive(name, tlsSecretName str
 								},
 								Key: "server.key",
 							},
-							ClientAuthType: ptr.To("VerifyClientCertIfGiven"),
+							ClientAuthType: ptr.To(monitoringv1.VerifyClientCertIfGiven),
 						},
 					},
 				},
