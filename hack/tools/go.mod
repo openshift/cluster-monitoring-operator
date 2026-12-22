@@ -1,13 +1,13 @@
 module github.com/openshift/cluster-monitoring-operator/hack
 
-go 1.24.0
+go 1.27.0
 
 require (
 	github.com/brancz/gojsontoyaml v0.1.0
 	github.com/campoy/embedmd v1.0.0
 	github.com/client9/misspell v0.3.4
-	github.com/google/go-jsonnet v0.20.0
-	github.com/jsonnet-bundler/jsonnet-bundler v0.5.1
+	github.com/google/go-jsonnet v0.22.0
+	github.com/jsonnet-bundler/jsonnet-bundler v0.6.1
 	github.com/prometheus/prometheus v0.54.1
 	gotest.tools/gotestsum v1.13.0
 )
@@ -46,6 +46,7 @@ require (
 	github.com/docker/go-connections v0.4.0 // indirect
 	github.com/docker/go-units v0.5.0 // indirect
 	github.com/edsrzf/mmap-go v1.1.0 // indirect
+	github.com/elliotchance/orderedmap/v2 v2.2.0 // indirect
 	github.com/emicklei/go-restful/v3 v3.11.0 // indirect
 	github.com/envoyproxy/go-control-plane/envoy v1.36.0 // indirect
 	github.com/envoyproxy/protoc-gen-validate v1.3.0 // indirect
@@ -183,5 +184,5 @@ require (
 	k8s.io/utils v0.0.0-20230726121419-3b25d923346b // indirect
 	sigs.k8s.io/json v0.0.0-20221116044647-bc3834ca7abd // indirect
 	sigs.k8s.io/structured-merge-diff/v4 v4.4.1 // indirect
-	sigs.k8s.io/yaml v1.3.0 // indirect
+	sigs.k8s.io/yaml v1.4.0 // indirect
 )

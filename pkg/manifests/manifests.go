@@ -1487,7 +1487,8 @@ func (f *Factory) PrometheusK8s(grpcTLS *v1.Secret, telemetrySecret *v1.Secret) 
 		p.Spec.Secrets = append(p.Spec.Secrets, telemetrySecret.GetName())
 
 		spec := monv1.RemoteWriteSpec{
-			URL:             monv1.URL(f.config.ClusterMonitoringConfiguration.TelemeterClientConfig.TelemeterServerURL),
+			URL: monv1.URL(f.config.ClusterMonitoringConfiguration.TelemeterClientConfig.TelemeterServerURL),
+			//nolint:staticcheck // SA1019 backwards compatibility
 			BearerTokenFile: fmt.Sprintf("/etc/prometheus/secrets/%s/%s", telemetrySecret.GetName(), telemetryTokenSecretKey),
 			QueueConfig: &monv1.QueueConfig{
 				// Amount of samples to load from the WAL into the in-memory
@@ -3674,11 +3675,12 @@ func addRemoteWriteConfigs(clusterID string, rw []monv1.RemoteWriteSpec, rwTarge
 			QueueConfig:         target.QueueConfig,
 			WriteRelabelConfigs: writeRelabelConfigs,
 			BasicAuth:           target.BasicAuth,
-			BearerTokenFile:     target.BearerTokenFile,
-			Sigv4:               target.Sigv4,
-			MetadataConfig:      target.MetadataConfig,
-			OAuth2:              target.OAuth2,
-			SendExemplars:       target.SendExemplars,
+			//nolint:staticcheck // SA1019 backwards compatibility
+			BearerTokenFile: target.BearerTokenFile,
+			Sigv4:           target.Sigv4,
+			MetadataConfig:  target.MetadataConfig,
+			OAuth2:          target.OAuth2,
+			SendExemplars:   target.SendExemplars,
 		}
 		if target.Name != "" {
 			rwConf.Name = ptr.To(target.Name)
