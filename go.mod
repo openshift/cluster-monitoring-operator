@@ -162,3 +162,5 @@ require (
 replace github.com/onsi/ginkgo/v2 => github.com/openshift/onsi-ginkgo/v2 v2.6.1-0.20241205171354-8006f302fd12
 
 replace golang.org/x/net => github.com/openshift-sustaining/net v0.43.0-sec.4
+
+replace github.com/klauspost/compress => github.com/openshift-sustaining/compress v1.18.4-sec.1
